@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+## 0.18.1 - 2026-12-03
+
 ### Security
 
 - Updated the repository's resolved `cross-spawn` to 7.1.0, `minimatch` to 11.0.10, and `ws` to 8.23.1 to address dependency audit findings. These overrides apply to this repository's dependency graph, not separately installed Pi hosts or consumer installations.
