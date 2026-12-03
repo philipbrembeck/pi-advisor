@@ -1,4 +1,3 @@
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, Text } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
@@ -12,6 +11,7 @@ import {
   SPINNER_FRAMES,
 } from "../tools/render-common.ts";
 import { renderScoutDetails } from "../tools/scout-status.ts";
+import { markdownThemeFor } from "../ui/host-theme.ts";
 import type { ManualAdvisorProgressState } from "./types.ts";
 
 export class ManualAdvisorProgressComponent implements Component {
@@ -97,7 +97,7 @@ export class ManualAdvisorProgressComponent implements Component {
           adviceForDisplay(this.state.text, this.expanded),
           0,
           0,
-          getMarkdownTheme()
+          markdownThemeFor(this.theme)
         )
       );
     }

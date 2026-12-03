@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { getKeybindings } from "@earendil-works/pi-tui";
-import type { SettingItem } from "@earendil-works/pi-tui";
+import type { KeybindingsManager, SettingItem } from "@earendil-works/pi-tui";
 
 import {
   DEFAULT_JEV_DIGEST_MAX_CHARS,
@@ -25,6 +25,7 @@ import type {
 
 export interface JevItemsDependencies {
   jevClassifierRegistry?: JevClassifierRegistryAccess;
+  keybindings?: KeybindingsManager;
   jevKeyDeps?: {
     resolveClassifierKey?: () => Promise<JevClassifierKeySnapshot>;
     persistClassifierKey?: (
@@ -54,6 +55,7 @@ export const jevItems = (
   tui: RenderRequester,
   {
     jevClassifierRegistry,
+    keybindings,
     jevKeyDeps,
     onJevFilter,
     onJevProvider,
@@ -73,7 +75,7 @@ export const jevItems = (
       new JevClassifierSubmenu({
         currentValue,
         done,
-        keybindings: getKeybindings(),
+        keybindings: keybindings ?? getKeybindings(),
         modelRegistry: jevClassifierRegistry,
         onSelection: onJevProvider,
         persistKey: jevKeyDeps?.persistClassifierKey,
@@ -98,6 +100,7 @@ export const jevItems = (
         done,
         modelRegistry: jevClassifierRegistry,
         onSelection: onJevFilter,
+        keybindings,
         resolveClassifierKey: jevKeyDeps?.resolveClassifierKey,
         theme,
         tui,

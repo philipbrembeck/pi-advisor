@@ -133,7 +133,7 @@ describe("ManualAdvisorDialog", () => {
     expect(screen).toContain("max: Full");
     expect(screen).toContain("[Submit]");
     expect(screen).toContain("[Cancel]");
-    expect(screen).toContain("Shift+Enter newline");
+    expect(screen).toContain("Shift+Enter/Ctrl+J newline");
   });
 
   test("selects the configured Git default and hides choices above its ceiling", () => {

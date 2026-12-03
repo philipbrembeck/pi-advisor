@@ -10,7 +10,9 @@ import {
   sameModelAdvisorNotice,
 } from "../tools/model-access.ts";
 import { resolveAdvisorRequest } from "../tools/render-common.ts";
+import { adaptKeybindings } from "../ui/keybindings-bridge.ts";
 import { ManualAdvisorDialog } from "../ui/manual-dialog.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import type { ManualAdvisorRequest } from "../ui/types.ts";
 import { loadCommandConfig } from "./activation-preparation.ts";
 import { startManualConsultation } from "./manual-consultation.ts";
@@ -54,16 +56,22 @@ export const registerManualCommand = (runtime: CommandRuntime) => {
 
       if (ctx.mode === "tui") {
         const request = await ctx.ui.custom<ManualAdvisorRequest | undefined>(
-          (tui, theme, keybindings, done) =>
-            new ManualAdvisorDialog({
-              gitContext: getAdvisorSettings().gitContext,
-              initialMessage: args,
-              keybindings,
-              onCancel: () => done(undefined),
-              onSubmit: done,
-              theme,
-              tui,
-            }),
+          (tui, theme, hostKeybindings, done) => {
+            const keybindings = adaptKeybindings(hostKeybindings);
+
+            return rowsFromComponent(
+              new ManualAdvisorDialog({
+                gitContext: getAdvisorSettings().gitContext,
+                initialMessage: args,
+                keybindings,
+                onCancel: () => done(undefined),
+                onSubmit: done,
+                theme,
+                tui,
+              }),
+              { focused: true, keybindings }
+            );
+          },
           {
             overlay: true,
             overlayOptions: {

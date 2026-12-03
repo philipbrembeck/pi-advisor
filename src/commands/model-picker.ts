@@ -1,7 +1,9 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { t } from "../i18n.ts";
+import { adaptKeybindings } from "../ui/keybindings-bridge.ts";
 import { SearchableModelSelector } from "../ui/model-selector.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import {
   EXECUTOR_FOLLOWS_SESSION_MODEL,
   FALLBACK_ADVISOR_MODEL_DISABLED,
@@ -79,17 +81,23 @@ export const selectAdvisorModels = async (
 
   if (options.selectExecutor) {
     const selectedExecutor = await ctx.ui.custom<string | undefined>(
-      (tui, theme, keybindings, done) =>
-        new SearchableModelSelector({
-          allOptions: [EXECUTOR_FOLLOWS_SESSION_MODEL, ...allOptions],
-          currentOption: executor || EXECUTOR_FOLLOWS_SESSION_MODEL,
-          keybindings,
-          onCancel: () => done(undefined),
-          onSelect: done,
-          theme,
-          title: t("modelPicker.selectExecutor", "Select Executor Model"),
-          tui,
-        })
+      (tui, theme, hostKeybindings, done) => {
+        const keybindings = adaptKeybindings(hostKeybindings);
+
+        return rowsFromComponent(
+          new SearchableModelSelector({
+            allOptions: [EXECUTOR_FOLLOWS_SESSION_MODEL, ...allOptions],
+            currentOption: executor || EXECUTOR_FOLLOWS_SESSION_MODEL,
+            keybindings,
+            onCancel: () => done(undefined),
+            onSelect: done,
+            theme,
+            title: t("modelPicker.selectExecutor", "Select Executor Model"),
+            tui,
+          }),
+          { focused: true, keybindings }
+        );
+      }
     );
 
     if (!isCurrentChoice(selectedExecutor, canContinue)) {
@@ -117,17 +125,23 @@ export const selectAdvisorModels = async (
 
   if (options.selectAdvisor) {
     const selectedAdvisor = await ctx.ui.custom<string | undefined>(
-      (tui, theme, keybindings, done) =>
-        new SearchableModelSelector({
-          allOptions,
-          currentOption: advisor || undefined,
-          keybindings,
-          onCancel: () => done(undefined),
-          onSelect: done,
-          theme,
-          title: t("modelPicker.selectAdvisor", "Select Advisor Model"),
-          tui,
-        })
+      (tui, theme, hostKeybindings, done) => {
+        const keybindings = adaptKeybindings(hostKeybindings);
+
+        return rowsFromComponent(
+          new SearchableModelSelector({
+            allOptions,
+            currentOption: advisor || undefined,
+            keybindings,
+            onCancel: () => done(undefined),
+            onSelect: done,
+            theme,
+            title: t("modelPicker.selectAdvisor", "Select Advisor Model"),
+            tui,
+          }),
+          { focused: true, keybindings }
+        );
+      }
     );
 
     if (!isCurrentChoice(selectedAdvisor, canContinue)) {
@@ -148,26 +162,33 @@ export const selectAdvisorModels = async (
   }
 
   const selectedFallback = await ctx.ui.custom<string | undefined>(
-    (tui, theme, keybindings, done) =>
-      new SearchableModelSelector({
-        allOptions: [
-          FALLBACK_ADVISOR_MODEL_DISABLED,
-          ...new Set([
-            ...allOptions,
-            ...(refs || !advisorFallbackModel ? [] : [advisorFallbackModel]),
-          ]),
-        ],
-        currentOption: advisorFallbackModel ?? FALLBACK_ADVISOR_MODEL_DISABLED,
-        keybindings,
-        onCancel: () => done(undefined),
-        onSelect: done,
-        theme,
-        title: t(
-          "modelPicker.selectFallbackAdvisor",
-          "Select Fallback Advisor Model (optional)"
-        ),
-        tui,
-      })
+    (tui, theme, hostKeybindings, done) => {
+      const keybindings = adaptKeybindings(hostKeybindings);
+
+      return rowsFromComponent(
+        new SearchableModelSelector({
+          allOptions: [
+            FALLBACK_ADVISOR_MODEL_DISABLED,
+            ...new Set([
+              ...allOptions,
+              ...(refs || !advisorFallbackModel ? [] : [advisorFallbackModel]),
+            ]),
+          ],
+          currentOption:
+            advisorFallbackModel ?? FALLBACK_ADVISOR_MODEL_DISABLED,
+          keybindings,
+          onCancel: () => done(undefined),
+          onSelect: done,
+          theme,
+          title: t(
+            "modelPicker.selectFallbackAdvisor",
+            "Select Fallback Advisor Model (optional)"
+          ),
+          tui,
+        }),
+        { focused: true, keybindings }
+      );
+    }
   );
 
   if (selectedFallback === undefined || !canContinue()) {

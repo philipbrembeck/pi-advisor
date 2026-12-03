@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Box } from "@earendil-works/pi-tui";
 
 import type { HerdrAdvisorActivityScope, HerdrAdvisorBlock } from "../herdr.ts";
 import type { appendOutcome } from "../outcomes.ts";
@@ -113,12 +114,14 @@ export interface AdvisorToolDetails {
 }
 
 interface AdvisorRenderState {
+  box?: Box;
   phase?: string;
   scout?: ScoutToolDetails;
   timerId?: ReturnType<typeof setInterval>;
 }
 
 export interface AdvisorToolContext {
+  animate?: boolean;
   invalidate: () => void;
   lastComponent: unknown;
   state: AdvisorRenderState;

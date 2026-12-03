@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { getKeybindings } from "@earendil-works/pi-tui";
+
 import {
   getAdvisorSettings,
   loadConfig,
@@ -10,8 +12,10 @@ import {
 import { clampGitContextLevel } from "../src/git.ts";
 import type { GitContextLevel } from "../src/git.ts";
 import { AdvisorSessionState } from "../src/session-state.ts";
+import { ManualAdvisorDialog } from "../src/ui/manual-dialog.ts";
 import { withAgentDir } from "./helpers/config-fixture.ts";
 import { modalHarness, modalTheme } from "./helpers/harness.ts";
+import { plainThemeMock } from "./helpers/theme.ts";
 
 describe("Manual Advisor TUI modal", () => {
   test("opens the centered overlay, edits its prefill, and forwards the selected Git level", async () => {
@@ -74,6 +78,33 @@ describe("Manual Advisor TUI modal", () => {
         });
       }
     );
+  });
+
+  test("uses OMP size rows for the legacy editor and observes resize", () => {
+    let rows = 20;
+
+    const dialog = new ManualAdvisorDialog({
+      gitContext: "summary",
+      initialMessage: Array.from(
+        { length: 25 },
+        (_, index) => `line ${index}`
+      ).join("\n"),
+      keybindings: getKeybindings(),
+      onCancel: () => undefined,
+      onSubmit: () => undefined,
+      theme: plainThemeMock,
+      tui: {
+        requestRender: () => undefined,
+        size: () => ({ columns: 80, rows }),
+      },
+    });
+
+    dialog.focused = true;
+    const initialLineCount = dialog.render(60).length;
+    rows = 80;
+
+    expect(dialog.render(60).length).toBeGreaterThan(initialLineCount);
+    dialog.dispose();
   });
 
   test("renders the manual call and loading spinner before completion", async () => {

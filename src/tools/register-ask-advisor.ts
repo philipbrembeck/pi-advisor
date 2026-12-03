@@ -13,12 +13,14 @@ import {
   isSimpleMode,
 } from "../config/state.ts";
 import { loadConfig } from "../config/storage.ts";
+import { isRecordOf } from "../content-utils.ts";
 import type { AdvisorFollowUpPayload } from "../follow-up.ts";
 import { notifyHerdrAdvisorFailure } from "../herdr.ts";
 import {
   ADVISOR_STREAM_UPDATE_INTERVAL_MS,
   createCoalescedUpdate,
 } from "../model-stream.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import {
   advisorUsageCost,
   advisorUsageForPi,
@@ -54,6 +56,21 @@ const assertAdvisorModelAccess = (ctx: ExtensionContext) => {
     throw new Error(accessReason);
   }
 };
+
+interface RendererContextCandidate {
+  invalidate?: unknown;
+  lastComponent?: unknown;
+  state?: unknown;
+}
+
+const isAdvisorToolContext = (
+  value: RendererContextCandidate | undefined
+): value is AdvisorToolContext =>
+  value !== undefined &&
+  isRecordOf(value.state) &&
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- checks a host callback before retaining it as Pi render context.
+  typeof value.invalidate === "function" &&
+  "lastComponent" in value;
 
 interface AskAdvisorParams {
   draft?: string;
@@ -511,19 +528,34 @@ export const registerAskAdvisorTool = ({
     promptSnippet:
       "Consult the Advisor using its existing context; attach a draft for plan or completion review",
     renderCall(args, theme) {
-      return renderAdvisorCallBox(
-        args.question?.trim(),
-        theme,
-        Boolean(args.followUpTo)
+      return rowsFromComponent(
+        renderAdvisorCallBox(
+          args.question?.trim(),
+          theme,
+          Boolean(args.followUpTo)
+        )
       );
     },
     renderResult(result, options, theme, context) {
+      const candidate: Partial<AdvisorToolContext> | undefined = context;
+
+      const renderContext: AdvisorToolContext = isAdvisorToolContext(candidate)
+        ? candidate
+        : {
+            animate: false,
+            invalidate: () => undefined,
+            lastComponent: undefined,
+            state: {},
+          };
+
       // SAFETY: this tool's execute() only returns AdvisorToolDetails-shaped details.
-      return renderAdvisorResult(
-        result as AgentToolResult<AdvisorToolDetails>,
-        options,
-        theme,
-        context as AdvisorToolContext
+      return rowsFromComponent(
+        renderAdvisorResult(
+          result as AgentToolResult<AdvisorToolDetails>,
+          options,
+          theme,
+          renderContext
+        )
       );
     },
     renderShell: "self",

@@ -1,8 +1,8 @@
-import { getSettingsListTheme } from "@earendil-works/pi-coding-agent";
 import { SettingsList, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component, Focusable } from "@earendil-works/pi-tui";
 
 import { t } from "../i18n.ts";
+import { settingsListThemeFor } from "./host-theme.ts";
 import {
   rainbowGradient,
   SIMPLE_MODE_GRADIENT_INTERVAL_MS,
@@ -99,7 +99,7 @@ export class AdvisorSettingsSelector implements Component, Focusable {
   }
 
   private createSettingsList(selectedId?: string): SettingsListAdapter {
-    const listTheme = getSettingsListTheme();
+    const listTheme = settingsListThemeFor(this.options.theme);
     const defaultLabel = listTheme.label;
     listTheme.label = (text, selected) => {
       if (this.settings.simpleMode && text.startsWith("Simple mode")) {
@@ -131,6 +131,7 @@ export class AdvisorSettingsSelector implements Component, Focusable {
     const items = createSettingsItems({
       effortLevels: this.options.effortLevels,
       fallbackModel,
+      keybindings: this.options.keybindings,
       jevClassifierRegistry: this.options.jevSetupDeps?.modelRegistry,
       jevKeyDeps: {
         persistClassifierKey: this.options.jevSetupDeps?.persistClassifierKey,
@@ -155,7 +156,7 @@ export class AdvisorSettingsSelector implements Component, Focusable {
       { enableSearch: true }
     );
 
-    const adapter = new SettingsListAdapter(list);
+    const adapter = new SettingsListAdapter(list, this.options.keybindings);
 
     if (selectedId) {
       adapter.setSelectedId(items, selectedId);

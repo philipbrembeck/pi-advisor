@@ -2,6 +2,17 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const packageJson = JSON.parse(readFileSync("package.json", "utf-8"));
+const bundledEntry = readFileSync("dist/index.js", "utf-8");
+
+if (
+  /(?:from\s*|import\s*\(|require\s*\()\s*["']@earendil-works\/pi-tui(?:\/[^"']*)?["']/u.test(
+    bundledEntry
+  )
+) {
+  throw new Error(
+    "The published entrypoint must bundle the legacy pi-tui implementation."
+  );
+}
 
 const [result] = JSON.parse(
   execFileSync("npm", ["pack", "--dry-run", "--json"], {
@@ -146,17 +157,20 @@ const expectedFiles = [
   "src/tools/types.ts",
   "src/ui-guard.ts",
   "src/ui.ts",
+  "src/ui/host-theme.ts",
   "src/ui/jev-classifier-submenu.ts",
   "src/ui/jev-filter-submenu.ts",
   "src/ui/jev-provider-submenu-view.ts",
   "src/ui/jev-provider-submenu.ts",
   "src/ui/jev-setup-support.ts",
+  "src/ui/keybindings-bridge.ts",
   "src/ui/manual-dialog-render.ts",
   "src/ui/manual-dialog.ts",
   "src/ui/masked-input.ts",
   "src/ui/model-multi-selector.ts",
   "src/ui/model-selector-adapter.ts",
   "src/ui/model-selector.ts",
+  "src/ui/rows.ts",
   "src/ui/searchable-model-list.ts",
   "src/ui/settings-formatting.ts",
   "src/ui/settings-items-jev.ts",

@@ -6,7 +6,7 @@ import type {
   ModelsClassifierOptions,
 } from "@earendil-works/pi-ai";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { KeybindingsManager, TUI } from "@earendil-works/pi-tui";
+import type { KeybindingsManager } from "@earendil-works/pi-tui";
 
 import type {
   AdvisorActivation,
@@ -53,6 +53,11 @@ export interface ManualAdvisorRequest {
   message?: string;
 }
 
+interface ManualAdvisorDialogUi extends RenderRequester {
+  size?: () => { columns: number; rows: number };
+  terminal?: { rows: number };
+}
+
 export interface ManualAdvisorDialogOptions {
   gitContext: GitContextLevel;
   initialMessage?: string;
@@ -60,7 +65,7 @@ export interface ManualAdvisorDialogOptions {
   onCancel: () => void;
   onSubmit: (request: ManualAdvisorRequest) => void;
   theme: Theme;
-  tui: TUI;
+  tui: ManualAdvisorDialogUi;
 }
 
 export type ManualAdvisorFocus = "editor" | "git" | "actions";
@@ -73,6 +78,17 @@ export interface ManualAdvisorDialogView {
   gitIndex: number;
   gitLevels: GitContextLevel[];
   horizontalPadding: number;
+  keyHints: {
+    backTab: string;
+    cancel: string;
+    down: string;
+    left: string;
+    newline: string;
+    right: string;
+    submit: string;
+    tab: string;
+    up: string;
+  };
   renderWidth: number;
   theme: Theme;
 }

@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+### Security
+
+- Updated the repository's resolved `cross-spawn` to 7.1.0, `minimatch` to 11.0.10, and `ws` to 8.23.1 to address dependency audit findings. These overrides apply to this repository's dependency graph, not separately installed Pi hosts or consumer installations.
+
+### Changed
+
+- Updated development tools: Oxlint and its plugins to 1.96.0, Knip to 6.50.0, lint-staged to 17.6.3, and Ultracite to 8.3.2.
+
+### Fixed
+
+- Prevented oh-my-pi 19.2.1 plugin-load failures by bundling the legacy TUI
+  primitives and adapting custom views and renderers to its rows-object
+  contract, while preserving regular Pi rendering.
+- Preserved host keybinding remaps in bundled dialogs and updated their shortcut
+  hints; OMP tool-result rendering no longer assumes Pi-only renderer context or
+  redraw callbacks.
+
 ## 0.18.0 - 2026-11-27
 
 ### Added

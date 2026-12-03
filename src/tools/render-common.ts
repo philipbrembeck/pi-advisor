@@ -1,4 +1,3 @@
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
   Box,
@@ -12,6 +11,7 @@ import type { Component } from "@earendil-works/pi-tui";
 import { advisorCollapseResponsesRef } from "../config/state.ts";
 import { t } from "../i18n.ts";
 import { piHideThinkingEnabled } from "../pi-settings.ts";
+import { markdownThemeFor } from "../ui/host-theme.ts";
 
 export const SPINNER_FRAMES = [
   "⠋",
@@ -29,7 +29,8 @@ export const SPINNER_FRAMES = [
 const THINKING_PREFIX = "  ";
 const THINKING_PREFIX_WIDTH = visibleWidth(THINKING_PREFIX);
 
-export type ThinkingTheme = Pick<Theme, "fg">;
+export type ThinkingTheme = Pick<Theme, "fg"> &
+  Partial<Pick<Theme, "bold" | "italic" | "strikethrough" | "underline">>;
 
 /** Shared no-op for interface-required methods that manage no state. */
 export const noop = (): void => undefined;
@@ -40,10 +41,16 @@ class ThinkingMarkdown implements Component {
   private readonly prefix: string;
 
   constructor(thinking: string, theme: ThinkingTheme) {
-    this.markdown = new Markdown(thinking.trim(), 0, 0, getMarkdownTheme(), {
-      color: (text) => theme.fg("thinkingText", text),
-      italic: true,
-    });
+    this.markdown = new Markdown(
+      thinking.trim(),
+      0,
+      0,
+      markdownThemeFor(theme),
+      {
+        color: (text) => theme.fg("thinkingText", text),
+        italic: true,
+      }
+    );
     this.prefix = theme.fg("thinkingText", THINKING_PREFIX);
   }
 

@@ -1,7 +1,8 @@
-import { Input, truncateToWidth } from "@earendil-works/pi-tui";
+import { getKeybindings, Input, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component, Focusable } from "@earendil-works/pi-tui";
 
 import { t } from "../i18n.ts";
+import { interpolateKeyHints, keybindingLabel } from "./keybindings-bridge.ts";
 import type { TextSettingSubmenuOptions } from "./types.ts";
 
 /** Small inline editor used by SettingsList for the two free-form settings. */
@@ -65,7 +66,13 @@ export class TextSettingSubmenu implements Component, Focusable {
       "",
       theme.fg(
         "dim",
-        `  ${t("textSetting.hint", "Enter: apply · Esc: cancel")}`
+        `  ${interpolateKeyHints(
+          t("textSetting.hint", "{submit}: apply · {cancel}: cancel"),
+          {
+            cancel: keybindingLabel(getKeybindings(), "tui.select.cancel"),
+            submit: keybindingLabel(getKeybindings(), "tui.input.submit"),
+          }
+        )}`
       )
     );
 

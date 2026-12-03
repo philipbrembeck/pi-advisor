@@ -4,6 +4,7 @@ import { Type } from "typebox";
 
 import { readGlobalAdvisorConfig } from "../config/storage.ts";
 import { textFrom } from "../conversation.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import type { SelectAdvisorModels } from "./configuration-tool-models.ts";
 import { getAdvisorConfigForAgent } from "./configuration-tool-policy.ts";
 import { executeAdvisorConfigUpdate } from "./configuration-tool-update.ts";
@@ -83,7 +84,9 @@ export const registerAdvisorConfigurationTool = (
       "Wait for advisor_config to report a successful update before saying a setting changed. Use /advisor-settings for Jev classifier/credential setup.",
     ],
     promptSnippet: "Read or change the user's pi-advisor configuration",
-    renderCall: () => new Text("[advisor] Configure settings", 0, 0),
-    renderResult: (result) => new Text(textFrom(result.content), 0, 0),
+    renderCall: () =>
+      rowsFromComponent(new Text("[advisor] Configure settings", 0, 0)),
+    renderResult: (result) =>
+      rowsFromComponent(new Text(textFrom(result.content), 0, 0)),
   });
 };

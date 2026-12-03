@@ -15,6 +15,8 @@ import {
   restoreJevClassifierKey,
   writeJevClassifierKey,
 } from "../jev/classifier-key-store.ts";
+import { adaptKeybindings } from "../ui/keybindings-bridge.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import { AdvisorSettingsSelector } from "../ui/settings-selector.ts";
 import type { AdvisorSettings } from "../ui/types.ts";
 import { loadCommandConfig } from "./activation-preparation.ts";
@@ -73,8 +75,10 @@ export const registerSettingsCommands = (runtime: CommandRuntime) => {
       }
 
       const initial = getAdvisorSettings();
-      await ctx.ui.custom<undefined>(
-        (tui, theme, keybindings, done) =>
+      await ctx.ui.custom<undefined>((tui, theme, hostKeybindings, done) => {
+        const keybindings = adaptKeybindings(hostKeybindings);
+
+        return rowsFromComponent(
           new AdvisorSettingsSelector({
             effortLevels: EFFORT_LEVELS,
             initial,
@@ -132,8 +136,10 @@ export const registerSettingsCommands = (runtime: CommandRuntime) => {
             presets: CONTEXT_PRESETS,
             theme,
             tui,
-          })
-      );
+          }),
+          { focused: true, keybindings }
+        );
+      });
     },
   });
 

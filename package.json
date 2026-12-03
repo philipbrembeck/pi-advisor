@@ -44,7 +44,7 @@
     "bench:evaluate": "bun bench/src/cli.ts evaluate",
     "bench:replay": "bun bench/src/cli.ts replay",
     "bench:screen": "bun bench/src/cli.ts screen",
-    "build": "bun build ./extensions/index.ts --outfile dist/index.js --target node --format esm --external @earendil-works/pi-ai --external @earendil-works/pi-coding-agent --external @earendil-works/pi-tui --external @juicesharp/rpiv-i18n --external @juicesharp/rpiv-i18n/loader --external typebox",
+    "build": "bun build ./extensions/index.ts --outfile dist/index.js --target node --format esm --external @earendil-works/pi-ai --external @earendil-works/pi-coding-agent --external @juicesharp/rpiv-i18n --external @juicesharp/rpiv-i18n/loader --external typebox",
     "check:boundaries": "node scripts/check-module-boundaries.mjs",
     "format": "bun fmt --no-script --print-width 80 --trailing-comma es5 --sort-imports --bracket-same-line --ignore-pattern 'bench/tasks/**/traps.toml' --ignore-pattern 'dist/**'",
     "knip": "knip",
@@ -66,17 +66,17 @@
     "@earendil-works/pi-coding-agent": "1.7.0",
     "@earendil-works/pi-tui": "1.7.0",
     "@juicesharp/rpiv-i18n": "2.16.0",
-    "@oxlint/plugins": "1.95.0",
+    "@oxlint/plugins": "1.96.0",
     "@types/node": "^26.6.11",
     "@typesafe-ai/sdk": "^0.7.0",
     "bun-types": "1.4.5",
     "husky": "^9.1.7",
-    "knip": "6.48.0",
-    "lint-staged": "^17.6.2",
-    "oxlint": "1.95.0",
+    "knip": "6.50.0",
+    "lint-staged": "^17.6.3",
+    "oxlint": "1.96.0",
     "typebox": "1.4.7",
     "typescript": "^7.0.2",
-    "ultracite": "8.3.1"
+    "ultracite": "8.3.2"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "^1.0.0",
@@ -106,6 +106,9 @@
   "overrides": {
     "brace-expansion": "5.0.12",
     "braces": "github:micromatch/braces#d0d575e55e74a4e0218e5248fafb79efc3e54ebb",
+    "cross-spawn": "7.1.0",
+    "minimatch": "11.0.10",
+    "ws": "8.23.1",
     "is-unicode-supported": "npm:@socketregistry/is-unicode-supported@1.0.5",
     "safe-buffer": "npm:@socketregistry/safe-buffer@1.0.9",
     "undici": "8.12.2"

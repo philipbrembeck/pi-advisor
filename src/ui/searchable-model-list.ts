@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-tui";
 
 import { t } from "../i18n.ts";
+import { interpolateKeyHints, keybindingLabel } from "./keybindings-bridge.ts";
 import type { RenderRequester } from "./types.ts";
 
 interface SearchableModelListOptions {
@@ -187,10 +188,7 @@ export class SearchableModelList implements Component, Focusable {
       return;
     }
 
-    if (
-      this.matchesAction(keyData, "tui.select.confirm", "\n") ||
-      keyData === "\r"
-    ) {
+    if (this.matchesAction(keyData, "tui.select.confirm", "\r")) {
       if (this.multiSelect) {
         this.onSelect(
           this.allOptions.filter((item) => this.selected.has(item))
@@ -218,15 +216,23 @@ export class SearchableModelList implements Component, Focusable {
   }
 
   private interactionHint(): string {
-    return this.multiSelect
+    const template = this.multiSelect
       ? t(
           "modelPicker.hintMulti",
-          "Type to search · ↑↓: navigate · Space: toggle · Enter: apply · Esc: cancel"
+          "Type to search · {up}/{down}: navigate · {space}: toggle · {select}: apply · {cancel}: cancel"
         )
       : t(
           "modelPicker.hintSingle",
-          "Type to search · ↑↓: navigate · Enter: select · Esc: cancel"
+          "Type to search · {up}/{down}: navigate · {select}: select · {cancel}: cancel"
         );
+
+    return interpolateKeyHints(template, {
+      cancel: keybindingLabel(this.keybindings, "tui.select.cancel"),
+      down: keybindingLabel(this.keybindings, "tui.select.down"),
+      select: keybindingLabel(this.keybindings, "tui.select.confirm"),
+      space: "Space",
+      up: keybindingLabel(this.keybindings, "tui.select.up"),
+    });
   }
 
   private renderOption(item: string, index: number): string {
@@ -250,7 +256,11 @@ export class SearchableModelList implements Component, Focusable {
     action: keyof Keybindings,
     fallback: string
   ) {
-    return this.keybindings.matches(keyData, action) || keyData === fallback;
+    return (
+      this.keybindings.matches(keyData, action) ||
+      (!("getKeys" in this.keybindings) &&
+        (keyData === fallback || (fallback === "\r" && keyData === "\n")))
+    );
   }
 
   private moveSelection(direction: -1 | 1) {

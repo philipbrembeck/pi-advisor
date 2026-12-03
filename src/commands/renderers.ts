@@ -1,4 +1,3 @@
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import type {
   EntryRenderer,
   MessageRenderer,
@@ -13,6 +12,8 @@ import {
   renderAdvisorCallBox,
   renderAdvisorResponseHeader,
 } from "../tools/render-common.ts";
+import { markdownThemeFor } from "../ui/host-theme.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import { formatAdvisorUsage } from "../usage.ts";
 import { ManualAdvisorProgressComponent } from "./manual-progress.ts";
 import { formatAdvisorStats } from "./outcome-stats.ts";
@@ -53,7 +54,7 @@ const manualCallRenderer =
       ? runtime.manualProgress.get(progressId)
       : undefined;
 
-    return progress
+    const component = progress
       ? new ManualAdvisorProgressComponent(
           question,
           progress,
@@ -61,6 +62,8 @@ const manualCallRenderer =
           theme
         )
       : renderAdvisorCallBox(question, theme);
+
+    return rowsFromComponent(component);
   };
 
 const manualResultRenderer: MessageRenderer<ManualResultDetails> = (
@@ -110,10 +113,15 @@ const manualResultRenderer: MessageRenderer<ManualResultDetails> = (
   }
 
   box.addChild(
-    new Markdown(adviceForDisplay(advice, expanded), 0, 0, getMarkdownTheme())
+    new Markdown(
+      adviceForDisplay(advice, expanded),
+      0,
+      0,
+      markdownThemeFor(theme)
+    )
   );
 
-  return box;
+  return rowsFromComponent(box);
 };
 
 const outcomeStatsRenderer: MessageRenderer<AdvisorStatsDetails> = (
@@ -130,11 +138,11 @@ const outcomeStatsRenderer: MessageRenderer<AdvisorStatsDetails> = (
       formatAdvisorStats(message.details ?? { malformedLines: 0 }),
       0,
       0,
-      getMarkdownTheme()
+      markdownThemeFor(theme)
     )
   );
 
-  return box;
+  return rowsFromComponent(box);
 };
 
 export const registerCommandRenderers = (runtime: CommandRuntime) => {

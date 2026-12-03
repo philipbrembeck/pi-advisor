@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { initTheme } from "@earendil-works/pi-coding-agent";
+import type { Box } from "@earendil-works/pi-tui";
 
 import registerExtension from "../extensions/index.ts";
 import { setShowUsageDetailsRef } from "../src/config.ts";
@@ -27,6 +28,7 @@ const renderTheme = () => ({
 });
 
 interface RenderStateFixture {
+  box?: Box;
   phase?: string;
   timerId?: ReturnType<typeof setInterval>;
 }
@@ -68,6 +70,67 @@ describe("Advisor tool rendering", () => {
     } else {
       process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     }
+  });
+
+  test("renders OMP result callbacks without a Pi renderer context or timers", () => {
+    const advisorTool = registerForRendering();
+    const theme = renderTheme();
+    const timeout = spyOn(globalThis, "setTimeout");
+
+    try {
+      for (const context of [
+        { question: "review" },
+        { invalidate: "not a callback", lastComponent: null, state: {} },
+        undefined,
+      ]) {
+        for (const isPartial of [true, false]) {
+          const result = advisorTool
+            .renderResult(
+              usageResult(),
+              { isPartial, expanded: false },
+              theme,
+              context
+            )
+            .render(100)
+            .join("\n");
+
+          expect(result).toContain("ADVISOR");
+          expect(result).toContain("Ship it.");
+        }
+      }
+
+      expect(timeout).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  test("preserves Pi renderer context state across partial and final results", () => {
+    const advisorTool = registerForRendering();
+
+    const context = {
+      invalidate: () => undefined,
+      lastComponent: undefined,
+      state: emptyRenderState(),
+    };
+
+    advisorTool.renderResult(
+      usageResult(),
+      { isPartial: true, expanded: false },
+      renderTheme(),
+      context
+    );
+    const firstBox = context.state.box;
+
+    advisorTool.renderResult(
+      usageResult(),
+      { isPartial: false, expanded: false },
+      renderTheme(),
+      context
+    );
+
+    expect(firstBox).toBeDefined();
+    expect(context.state.box).toBe(firstBox);
   });
 
   test("renders the Executor request and the Advisor response distinctly", () => {

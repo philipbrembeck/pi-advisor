@@ -12,7 +12,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
+import * as PiCodingAgent from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { isRecord, isString } from "../content-utils.ts";
@@ -39,9 +40,11 @@ import {
 import type { AdvisorConfig } from "./types.ts";
 import { unknownConfigKeys, validateConfig } from "./validation.ts";
 
+const projectConfigDirectory = PiCodingAgent.CONFIG_DIR_NAME ?? ".omp";
+
 export const configPaths = (ctx: ExtensionContext) => [
   ctx.isProjectTrusted()
-    ? join(ctx.cwd, CONFIG_DIR_NAME, "advisor.json")
+    ? join(ctx.cwd, projectConfigDirectory, "advisor.json")
     : null,
   join(getAgentDir(), "advisor.json"),
 ];

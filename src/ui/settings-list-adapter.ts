@@ -1,8 +1,9 @@
-import { Key, matchesKey } from "@earendil-works/pi-tui";
+import { getKeybindings } from "@earendil-works/pi-tui";
 import type {
   Component,
   Focusable,
   Input,
+  KeybindingsManager,
   SettingItem,
   SettingsList,
 } from "@earendil-works/pi-tui";
@@ -21,10 +22,13 @@ type SettingsListWithPrivateFields = SettingsList & SettingsListPrivateFields;
  * No other UI module should depend on its private fields.
  */
 export class SettingsListAdapter {
+  private readonly keybindings: KeybindingsManager;
   private readonly list: SettingsList;
 
-  constructor(list: SettingsList) {
+  constructor(list: SettingsList, keybindings = getKeybindings()) {
     this.list = list;
+    this.keybindings =
+      "getKeys" in keybindings ? keybindings : getKeybindings();
   }
 
   invalidate(): void {
@@ -68,9 +72,9 @@ export class SettingsListAdapter {
   ): boolean {
     let direction = 0;
 
-    if (matchesKey(keyData, Key.left) || keyData === "\u001B[D") {
+    if (this.keybindings.matches(keyData, "tui.editor.cursorLeft")) {
       direction = -1;
-    } else if (matchesKey(keyData, Key.right) || keyData === "\u001B[C") {
+    } else if (this.keybindings.matches(keyData, "tui.editor.cursorRight")) {
       direction = 1;
     }
 

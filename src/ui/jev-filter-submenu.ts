@@ -1,7 +1,11 @@
 import type { ClassifierModel } from "@earendil-works/pi-ai";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import type { Component, Focusable } from "@earendil-works/pi-tui";
+import { getKeybindings, truncateToWidth } from "@earendil-works/pi-tui";
+import type {
+  Component,
+  Focusable,
+  KeybindingsManager,
+} from "@earendil-works/pi-tui";
 
 import { JEV_API_KEY_CLASSIFIER } from "../config/types.ts";
 import { t } from "../i18n.ts";
@@ -19,6 +23,7 @@ export interface JevFilterSubmenuOptions {
   currentValue: string;
   done: (selectedValue?: string) => void;
   onSelection?: (selection: JevFilterSelection) => boolean;
+  keybindings?: KeybindingsManager;
   modelRegistry?: JevClassifierRegistryAccess;
   resolveClassifierKey?: () => Promise<JevClassifierKeySnapshot>;
   theme: Theme;
@@ -124,20 +129,14 @@ export class JevFilterSubmenu implements Component, Focusable {
 
     const actions = actionsFor(this.enabled);
 
-    if (
-      matchesKey(keyData, Key.down) ||
-      keyData === "\u001B[B" ||
-      keyData === "\u001BOB"
-    ) {
+    const keybindings = this.options.keybindings ?? getKeybindings();
+
+    if (keybindings.matches(keyData, "tui.select.down")) {
       this.selectedIndex = (this.selectedIndex + 1) % actions.length;
-    } else if (
-      matchesKey(keyData, Key.up) ||
-      keyData === "\u001B[A" ||
-      keyData === "\u001BOA"
-    ) {
+    } else if (keybindings.matches(keyData, "tui.select.up")) {
       this.selectedIndex =
         (this.selectedIndex - 1 + actions.length) % actions.length;
-    } else if (matchesKey(keyData, Key.enter) || keyData === "\r") {
+    } else if (keybindings.matches(keyData, "tui.select.confirm")) {
       this.activate(actions[this.selectedIndex]);
     } else {
       return;

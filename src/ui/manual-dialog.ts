@@ -5,10 +5,12 @@ import type {
   Focusable,
   Keybindings,
   KeyId,
+  TUI,
 } from "@earendil-works/pi-tui";
 
 import { clampGitContextLevel, GIT_CONTEXT_LEVELS } from "../git.ts";
 import type { GitContextLevel } from "../git.ts";
+import { keybindingLabel } from "./keybindings-bridge.ts";
 import { renderManualAdvisorDialog } from "./manual-dialog-render.ts";
 import type {
   ManualAdvisorDialogOptions,
@@ -29,6 +31,20 @@ interface ManualDialogState {
 
 const isShiftTab = (keyData: string): boolean =>
   matchesKey(keyData, Key.shift("tab"));
+
+const editorTui = (ui: ManualAdvisorDialogOptions["tui"]): TUI => {
+  const bridge = {
+    requestRender: () => ui.requestRender(),
+    terminal: {
+      get rows() {
+        return Math.max(1, ui.terminal?.rows ?? ui.size?.().rows ?? 24);
+      },
+    },
+  };
+
+  // SAFETY: the legacy Editor reads only requestRender() and terminal.rows from its TUI.
+  return bridge as TUI;
+};
 
 /** The small, non-persistent /advisor-manual form; callers own budget and consultation decisions. */
 export class ManualAdvisorDialog implements Component, Focusable {
@@ -75,7 +91,7 @@ export class ManualAdvisorDialog implements Component, Focusable {
       },
     };
 
-    this.editor = new Editor(options.tui, editorTheme);
+    this.editor = new Editor(editorTui(options.tui), editorTheme);
     this.editor.setText(options.initialMessage ?? "");
     this.editor.onChange = () => options.tui.requestRender();
     this.editor.onSubmit = (message) => this.submit(message);
@@ -136,6 +152,26 @@ export class ManualAdvisorDialog implements Component, Focusable {
       gitIndex: this.gitIndex,
       gitLevels: this.gitLevels,
       horizontalPadding,
+      keyHints: {
+        backTab: "Shift+Tab",
+        cancel: keybindingLabel(this.options.keybindings, "tui.select.cancel"),
+        down: keybindingLabel(
+          this.options.keybindings,
+          "tui.editor.cursorDown"
+        ),
+        left: keybindingLabel(
+          this.options.keybindings,
+          "tui.editor.cursorLeft"
+        ),
+        newline: keybindingLabel(this.options.keybindings, "tui.input.newLine"),
+        right: keybindingLabel(
+          this.options.keybindings,
+          "tui.editor.cursorRight"
+        ),
+        submit: keybindingLabel(this.options.keybindings, "tui.input.submit"),
+        tab: keybindingLabel(this.options.keybindings, "tui.input.tab"),
+        up: keybindingLabel(this.options.keybindings, "tui.editor.cursorUp"),
+      },
       renderWidth,
       theme: this.options.theme,
     });
@@ -240,7 +276,10 @@ export class ManualAdvisorDialog implements Component, Focusable {
       return;
     }
 
-    if (matchesKey(keyData, Key.left) || matchesKey(keyData, Key.right)) {
+    if (
+      this.matches(keyData, "tui.editor.cursorLeft", Key.left) ||
+      this.matches(keyData, "tui.editor.cursorRight", Key.right)
+    ) {
       this.actionIndex = this.actionIndex === 0 ? 1 : 0;
       this.options.tui.requestRender();
 
@@ -290,21 +329,15 @@ export class ManualAdvisorDialog implements Component, Focusable {
   }
 
   private isCancel(keyData: string): boolean {
-    return (
-      matchesKey(keyData, Key.escape) ||
-      this.options.keybindings.matches(keyData, "tui.select.cancel")
-    );
+    return this.options.keybindings.matches(keyData, "tui.select.cancel");
   }
 
   private matches(
     keyData: string,
     action: keyof Keybindings,
-    fallback: KeyId
+    _fallback: KeyId
   ): boolean {
-    return (
-      this.options.keybindings.matches(keyData, action) ||
-      matchesKey(keyData, fallback)
-    );
+    return this.options.keybindings.matches(keyData, action);
   }
 
   private submit(message = this.editor.getText()): void {

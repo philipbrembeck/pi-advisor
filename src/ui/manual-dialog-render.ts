@@ -6,6 +6,7 @@ import {
 
 import type { GitContextLevel } from "../git.ts";
 import { t } from "../i18n.ts";
+import { interpolateKeyHints } from "./keybindings-bridge.ts";
 import type { ManualAdvisorDialogView } from "./types.ts";
 
 interface GitContextCopy {
@@ -52,6 +53,7 @@ export const renderManualAdvisorDialog = (
     gitIndex,
     gitLevels,
     horizontalPadding,
+    keyHints,
     renderWidth,
     theme,
   } = view;
@@ -151,7 +153,10 @@ export const renderManualAdvisorDialog = (
     `${focusMarker("git")}${theme.bold(
       `${t("manualDialog.gitTitle", "Git repository context (max:")} ${
         gitCeiling
-      }; ${t("manualDialog.gitChoose", "↑/↓ or Space to choose)")}`
+      }; ${interpolateKeyHints(
+        t("manualDialog.gitChoose", "{up}/{down} or Space to choose)"),
+        keyHints
+      )}`
     )}`
   );
 
@@ -170,20 +175,29 @@ export const renderManualAdvisorDialog = (
 
   addLine("");
 
-  let interactionHint = t(
-    "manualDialog.hint.editor",
-    "Enter submit · Shift+Enter newline · Tab/Shift+Tab focus · Esc cancel"
+  let interactionHint = interpolateKeyHints(
+    t(
+      "manualDialog.hint.editor",
+      "{submit} submit · {newline} newline · {tab}/{backTab} focus · {cancel} cancel"
+    ),
+    keyHints
   );
 
   if (focusTarget === "git") {
-    interactionHint = t(
-      "manualDialog.hint.git",
-      "↑/↓ or Space choose · Enter next · Tab/Shift+Tab focus · Esc cancel"
+    interactionHint = interpolateKeyHints(
+      t(
+        "manualDialog.hint.git",
+        "{up}/{down} or Space choose · {submit} next · {tab}/{backTab} focus · {cancel} cancel"
+      ),
+      keyHints
     );
   } else if (focusTarget === "actions") {
-    interactionHint = t(
-      "manualDialog.hint.actions",
-      "←/→ choose · Enter/Space activate · Tab/Shift+Tab focus · Esc cancel"
+    interactionHint = interpolateKeyHints(
+      t(
+        "manualDialog.hint.actions",
+        "{left}/{right} choose · {submit}/Space activate · {tab}/{backTab} focus · {cancel} cancel"
+      ),
+      keyHints
     );
   }
 

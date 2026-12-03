@@ -1,6 +1,6 @@
 import type { ClassifierModel } from "@earendil-works/pi-ai";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Input, Key, matchesKey } from "@earendil-works/pi-tui";
+import { Input } from "@earendil-works/pi-tui";
 import type {
   Component,
   Focusable,
@@ -19,6 +19,7 @@ import {
 import type { JevClassifierKeySnapshot } from "../jev/classifier-key-store.ts";
 import { classifyWithJev } from "../jev/classifier.ts";
 import { nativeScreeningQuestions } from "../jev/questions.ts";
+import { interpolateKeyHints, keybindingLabel } from "./keybindings-bridge.ts";
 import { MaskedInput } from "./masked-input.ts";
 import type {
   JevClassifierRegistryAccess,
@@ -96,7 +97,22 @@ export class JevClassifierSubmenu implements Component, Focusable {
               "jevSubmenu.keyRestoreFailed",
               "Key restore failed. Re-enter and verify a valid Jev key."
             )
-          : t("jevSubmenu.keyEntryHint", "Enter to verify · Esc to cancel"),
+          : interpolateKeyHints(
+              t(
+                "jevSubmenu.keyEntryHint",
+                "{submit} to verify · {cancel} to cancel"
+              ),
+              {
+                cancel: keybindingLabel(
+                  this.options.keybindings,
+                  "tui.select.cancel"
+                ),
+                submit: keybindingLabel(
+                  this.options.keybindings,
+                  "tui.input.submit"
+                ),
+              }
+            ),
         border,
       ];
     }
@@ -129,7 +145,24 @@ export class JevClassifierSubmenu implements Component, Focusable {
       ...(this.notice ? [this.notice] : []),
       ...rows.slice(0, 10),
       "",
-      t("jevSubmenu.listHint", "↑/↓ move · Enter select · Esc cancel"),
+      interpolateKeyHints(
+        t(
+          "jevSubmenu.listHint",
+          "{up}/{down} move · {select} select · {cancel} cancel"
+        ),
+        {
+          cancel: keybindingLabel(
+            this.options.keybindings,
+            "tui.select.cancel"
+          ),
+          down: keybindingLabel(this.options.keybindings, "tui.select.down"),
+          select: keybindingLabel(
+            this.options.keybindings,
+            "tui.select.confirm"
+          ),
+          up: keybindingLabel(this.options.keybindings, "tui.select.up"),
+        }
+      ),
       border,
     ];
   }
@@ -147,17 +180,17 @@ export class JevClassifierSubmenu implements Component, Focusable {
       return;
     }
 
-    if (data === "\u001B[B" || matchesKey(data, Key.down)) {
+    if (this.options.keybindings.matches(data, "tui.select.down")) {
       if (this.selectedIndex + 1 < this.filtered.length) {
         this.selectedIndex += 1;
       }
-    } else if (data === "\u001B[A" || matchesKey(data, Key.up)) {
+    } else if (this.options.keybindings.matches(data, "tui.select.up")) {
       this.selectedIndex = Math.max(0, this.selectedIndex - 1);
-    } else if (matchesKey(data, Key.escape) || data === "\u001B") {
+    } else if (this.options.keybindings.matches(data, "tui.select.cancel")) {
       this.options.done();
 
       return;
-    } else if (matchesKey(data, Key.enter) || data === "\r") {
+    } else if (this.options.keybindings.matches(data, "tui.select.confirm")) {
       const selected = this.filtered[this.selectedIndex];
 
       if (selected) {

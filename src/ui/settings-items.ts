@@ -33,6 +33,7 @@ import type {
 export interface SettingsItemsOptions {
   effortLevels: string[];
   fallbackModel: SettingItem;
+  keybindings?: KeybindingsManager;
   modelWhitelist: SettingItem;
   presets: ContextPreset[];
   settings: AdvisorSettings;
@@ -187,6 +188,7 @@ const trackedFileHandoffItem = (settings: AdvisorSettings): SettingItem => {
 export const createSettingsItems = ({
   effortLevels,
   fallbackModel,
+  keybindings,
   modelWhitelist,
   presets,
   settings,
@@ -629,6 +631,7 @@ export const createSettingsItems = ({
     ),
     ...jevItems(settings, theme, tui, {
       jevClassifierRegistry,
+      keybindings,
       jevKeyDeps,
       onJevFilter,
       onJevProvider,

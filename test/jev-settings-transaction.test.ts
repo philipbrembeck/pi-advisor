@@ -16,6 +16,7 @@ import {
   setAdvisorOutcomeLoggingRef,
 } from "../src/config/state.ts";
 import { resetConfigCache } from "../src/config/storage.ts";
+import { componentForRows } from "../src/ui/rows.ts";
 import { savedConfig, withAgentDir } from "./helpers/config-fixture.ts";
 import { asExtensionContext } from "./helpers/extension-context.ts";
 import { mockPi } from "./helpers/mock-pi.ts";
@@ -42,11 +43,13 @@ const setupCommands = async (dir: string) => {
     isProjectTrusted: () => false,
     ui: {
       custom: async (factory: any) => {
-        selector = factory(
-          { requestRender: () => {} },
-          plainThemeMock,
-          { matches: () => false },
-          () => {}
+        selector = componentForRows(
+          factory(
+            { requestRender: () => {} },
+            plainThemeMock,
+            { matches: () => false },
+            () => {}
+          )
         );
 
         return undefined;

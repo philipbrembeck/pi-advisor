@@ -1,4 +1,3 @@
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import type {
   EntryRenderer,
   ExtensionAPI,
@@ -10,6 +9,8 @@ import { Box, Markdown, Text } from "@earendil-works/pi-tui";
 import { getAdvisorSettings } from "../config/state.ts";
 import { isString } from "../content-utils.ts";
 import { t } from "../i18n.ts";
+import { markdownThemeFor } from "../ui/host-theme.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import { formatAdvisorUsage } from "../usage.ts";
 import type { TurnGateResultDetails as TurnGateResultRecord } from "./jev-turn-gate.ts";
 import { adviceForDisplay, renderAdvisorCallBox } from "./render-common.ts";
@@ -86,7 +87,7 @@ const callQuestionRenderer: MessageRenderer<CallMessageDetails> = (
   message,
   _options,
   theme
-) => renderAdvisorCallBox(message.details?.question, theme);
+) => rowsFromComponent(renderAdvisorCallBox(message.details?.question, theme));
 
 const scoutResultRenderer: EntryRenderer<ScoutToolDetails> = (
   entry,
@@ -102,7 +103,7 @@ const scoutResultRenderer: EntryRenderer<ScoutToolDetails> = (
     theme
   );
 
-  return box;
+  return rowsFromComponent(box);
 };
 
 const turnGateResultRenderer: MessageRenderer<TurnGateResultDetails> = (
@@ -128,7 +129,7 @@ const turnGateResultRenderer: MessageRenderer<TurnGateResultDetails> = (
         adviceForDisplay(details.text, Boolean(expanded)),
         0,
         0,
-        getMarkdownTheme()
+        markdownThemeFor(theme)
       )
     );
   } else {
@@ -146,7 +147,7 @@ const turnGateResultRenderer: MessageRenderer<TurnGateResultDetails> = (
     );
   }
 
-  return box;
+  return rowsFromComponent(box);
 };
 
 const loopResultRenderer: MessageRenderer<LoopResultDetails> = (
@@ -179,7 +180,7 @@ const loopResultRenderer: MessageRenderer<LoopResultDetails> = (
         adviceForDisplay(details.text, Boolean(expanded)),
         0,
         0,
-        getMarkdownTheme()
+        markdownThemeFor(theme)
       )
     );
   } else {
@@ -197,7 +198,7 @@ const loopResultRenderer: MessageRenderer<LoopResultDetails> = (
     );
   }
 
-  return box;
+  return rowsFromComponent(box);
 };
 
 export const registerToolRenderers = (pi: ExtensionAPI): void => {

@@ -6,6 +6,7 @@ import { loadConfig } from "../config/storage.ts";
 import { textFrom } from "../conversation.ts";
 import { t } from "../i18n.ts";
 import { ADOPTIONS, VALIDATIONS } from "../outcomes.ts";
+import { rowsFromComponent } from "../ui/rows.ts";
 import type { ToolRegistrationContext } from "./types.ts";
 
 export const registerOutcomeTool = ({
@@ -82,7 +83,9 @@ export const registerOutcomeTool = ({
       adviceId: Type.String(),
       validationStatus: Type.String({ enum: VALIDATIONS }),
     }),
-    renderCall: () => new Text("[advisor] Record outcome", 0, 0),
-    renderResult: (result) => new Text(textFrom(result.content), 0, 0),
+    renderCall: () =>
+      rowsFromComponent(new Text("[advisor] Record outcome", 0, 0)),
+    renderResult: (result) =>
+      rowsFromComponent(new Text(textFrom(result.content), 0, 0)),
   });
 };

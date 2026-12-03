@@ -53,6 +53,16 @@ Requires Pi 1.0.0+ (1.x).
 pi install npm:pi-advisor-flow
 ```
 
+For oh-my-pi 19.2.1, install with:
+
+```bash
+omp plugin install pi-advisor-flow
+```
+
+The extension bundles its legacy rendering primitives and adapts dialogs and
+renderers to OMP's rows-object UI contract. Bundled dialogs honor OMP's
+keybinding remaps; OMP does not need to provide `@earendil-works/pi-tui`.
+
 For npm consumers who want to test the latest development preview:
 
 ```bash

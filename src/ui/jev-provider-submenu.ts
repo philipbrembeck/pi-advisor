@@ -1,4 +1,4 @@
-import { Input, Key, matchesKey } from "@earendil-works/pi-tui";
+import { getKeybindings, Input } from "@earendil-works/pi-tui";
 import type { Component, Focusable } from "@earendil-works/pi-tui";
 
 import { t } from "../i18n.ts";
@@ -110,21 +110,14 @@ export class JevProviderSubmenu implements Component, Focusable {
     }
 
     const actions = setupActions(this.viewState());
+    const keybindings = getKeybindings();
 
-    if (
-      matchesKey(keyData, Key.down) ||
-      keyData === "\u001B[B" ||
-      keyData === "\u001BOB"
-    ) {
+    if (keybindings.matches(keyData, "tui.select.down")) {
       this.selectedIndex = (this.selectedIndex + 1) % actions.length;
-    } else if (
-      matchesKey(keyData, Key.up) ||
-      keyData === "\u001B[A" ||
-      keyData === "\u001BOA"
-    ) {
+    } else if (keybindings.matches(keyData, "tui.select.up")) {
       this.selectedIndex =
         (this.selectedIndex - 1 + actions.length) % actions.length;
-    } else if (matchesKey(keyData, Key.enter) || keyData === "\r") {
+    } else if (keybindings.matches(keyData, "tui.select.confirm")) {
       this.activate(actions[this.selectedIndex]);
     } else {
       return;

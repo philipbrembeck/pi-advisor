@@ -1,4 +1,3 @@
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import type {
   AgentToolResult,
   Theme,
@@ -9,6 +8,7 @@ import { Box, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { getAdvisorSettings } from "../config/state.ts";
 import { textFrom } from "../conversation.ts";
 import { t } from "../i18n.ts";
+import { markdownThemeFor } from "../ui/host-theme.ts";
 import { formatAdvisorUsage } from "../usage.ts";
 import {
   adviceForDisplay,
@@ -48,6 +48,12 @@ const scheduleRender = (context: AdvisorToolContext) => {
   }, 80);
 
   context.state.timerId = timer;
+};
+
+const schedulePartialRender = (context: AdvisorToolContext) => {
+  if (context.animate !== false && !context.state.timerId) {
+    scheduleRender(context);
+  }
 };
 
 const formatByteSize = (bytes: number): string => {
@@ -110,7 +116,7 @@ const renderSkipBox = (
       adviceForDisplay(textFrom(result.content), expanded),
       0,
       0,
-      getMarkdownTheme()
+      markdownThemeFor(theme)
     )
   );
 };
@@ -135,9 +141,7 @@ const renderPartialAdvisorResult = (
 
   syncRenderPhase(context, scoutActive ? "scout" : "advisor");
 
-  if (!context.state.timerId) {
-    scheduleRender(context);
-  }
+  schedulePartialRender(context);
 
   if (scout) {
     renderScoutDetails(box, scout, expanded, theme);
@@ -171,7 +175,7 @@ const renderPartialAdvisorResult = (
         adviceForDisplay(details.text, expanded),
         0,
         0,
-        getMarkdownTheme()
+        markdownThemeFor(theme)
       )
     );
   }
@@ -273,7 +277,7 @@ const renderFinalAdvisorResult = (
       adviceForDisplay(displayAdvice, expanded),
       0,
       0,
-      getMarkdownTheme()
+      markdownThemeFor(theme)
     )
   );
 };
@@ -286,9 +290,12 @@ export const renderAdvisorResult = (
 ) => {
   // Pi frames this inside its own padded tool box; padding here doubles the gap below the request.
   const box =
-    context.lastComponent instanceof Box
+    context.state.box ??
+    (context.lastComponent instanceof Box
       ? context.lastComponent
-      : new Box(1, 0, (text: string) => theme.bg("customMessageBg", text));
+      : new Box(1, 0, (text: string) => theme.bg("customMessageBg", text)));
+
+  context.state.box = box;
 
   box.setBgFn((text) => theme.bg("customMessageBg", text));
   box.clear();

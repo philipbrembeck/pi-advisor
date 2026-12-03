@@ -1,4 +1,4 @@
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { getKeybindings, truncateToWidth } from "@earendil-works/pi-tui";
 
 import { t } from "../i18n.ts";
 import {
@@ -11,6 +11,7 @@ import type {
   JevProviderSubmenuOptions,
   JevProviderViewState,
 } from "./jev-setup-support.ts";
+import { interpolateKeyHints, keybindingLabel } from "./keybindings-bridge.ts";
 
 export interface JevProviderInput {
   render: (width: number) => string[];
@@ -197,7 +198,13 @@ export const renderJevProvider = (
     lines.push(
       theme.fg(
         "dim",
-        `  ${t("jevSetup.inputHint", "Enter: continue · Esc: return")}`
+        `  ${interpolateKeyHints(
+          t("jevSetup.inputHint", "{submit}: continue · {cancel}: return"),
+          {
+            cancel: keybindingLabel(getKeybindings(), "tui.select.cancel"),
+            submit: keybindingLabel(getKeybindings(), "tui.input.submit"),
+          }
+        )}`
       )
     );
   } else {
