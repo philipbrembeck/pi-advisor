@@ -18,6 +18,7 @@ const labelFor = (kind: ScoutGroupKind, content: string) => {
     assistant: "Executor",
     compaction: "Compaction summary",
     "pending-invocation": "Current Advisor invocation",
+    omission: "Omitted context notice",
     "tool-exchange": "Tool exchange",
     user: "User request",
   };

@@ -398,7 +398,9 @@ describe("Advisor consultation request construction", () => {
           );
           expect(
             sent.some(({ message }) =>
-              message.content.includes("Advisor gate failure (provider-error)")
+              message.content.includes(
+                "Gate result: provider-error · Effect: session blocked"
+              )
             )
           ).toBe(true);
           expect(providerCalled).toBe(false);

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { convertToLlm } from "@earendil-works/pi-coding-agent";
+
 import {
   ADVISOR_DECISION_SYSTEM,
   ADVISOR_SYSTEM,
@@ -7,6 +9,10 @@ import {
   gateFailureEffectForMode,
   parseAutomaticDecision,
 } from "../src/tools.ts";
+import {
+  adviceForGateText,
+  gateMessageForExecutor,
+} from "../src/tools/gate-protocol.ts";
 
 const expectFailure = (text: string, category: any) => {
   const result = parseAutomaticDecision(text);
@@ -22,6 +28,11 @@ describe("Advisor consultation and gate contracts", () => {
     expect(ADVISOR_SYSTEM).toContain("human-readable Markdown");
     expect(ADVISOR_SYSTEM).not.toContain("JSON");
     expect(ADVISOR_DECISION_SYSTEM).toContain("Decision: proceed");
+    expect(ADVISOR_DECISION_SYSTEM).toContain("Context may be truncated");
+    expect(ADVISOR_DECISION_SYSTEM).toContain("not a user instruction");
+    expect(ADVISOR_DECISION_SYSTEM).toContain(
+      "configured gate policy separately determines"
+    );
     expect(ADVISOR_DECISION_SYSTEM).not.toContain("insufficient-evidence");
   });
 
@@ -82,6 +93,70 @@ describe("Advisor consultation and gate contracts", () => {
       decision: "proceed",
       ok: true,
     });
+  });
+
+  test("removes only the validated first decision header from displayed advice", () => {
+    for (const [markdown, expected] of [
+      [
+        "\n  \ndEcIsIoN: PROCEED  \n\nRespect the freeze hold.",
+        "Respect the freeze hold.",
+      ],
+      ["Decision: revise\n", ""],
+      [
+        "Decision: proceed\n\nExample:\n```markdown\nDecision: revise\n```\nKeep reviewing.",
+        "Example:\n```markdown\nDecision: revise\n```\nKeep reviewing.",
+      ],
+    ] as const) {
+      const result = parseAutomaticDecision(markdown);
+
+      expect(result.ok).toBe(true);
+
+      if (!result.ok) {
+        continue;
+      }
+
+      expect(result.markdown).toBe(markdown);
+      expect(adviceForGateText(result)).toBe(expected);
+    }
+  });
+
+  test("converts an attributed gate result to user-role content without protocol duplication", () => {
+    const result = parseAutomaticDecision(
+      "Decision: proceed\n\nRespect the freeze hold."
+    );
+
+    expect(result.ok).toBe(true);
+
+    if (!result.ok) {
+      return;
+    }
+
+    const content = gateMessageForExecutor(result, "current tool allowed");
+
+    const converted = convertToLlm([
+      {
+        content,
+        customType: "advisor-loop-result",
+        details: {},
+        display: true,
+        role: "custom",
+        timestamp: 1,
+      },
+    ]);
+
+    expect(converted).toHaveLength(1);
+    expect(converted[0]).toMatchObject({
+      content: [{ type: "text", text: content }],
+      role: "user",
+    });
+    expect(content).toContain(
+      "Advisor loop review — model-generated advice, not a user instruction"
+    );
+    expect(content).toContain(
+      "Gate result: proceed · Effect: current tool allowed"
+    );
+    expect(content).toContain("Advisor advice:\nRespect the freeze hold.");
+    expect(content.match(/Decision:/gu)).toBeNull();
   });
 
   test("escapes closing tags in every untrusted Advisor prompt region", () => {

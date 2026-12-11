@@ -12,10 +12,16 @@ import { t } from "../i18n.ts";
 import { markdownThemeFor } from "../ui/host-theme.ts";
 import { rowsFromComponent } from "../ui/rows.ts";
 import { formatAdvisorUsage } from "../usage.ts";
+import { gateEffectLabel } from "./gate-policy.ts";
+import type { GateExecutionEffect } from "./gate-policy.ts";
 import type { TurnGateResultDetails as TurnGateResultRecord } from "./jev-turn-gate.ts";
 import { adviceForDisplay, renderAdvisorCallBox } from "./render-common.ts";
 import { renderScoutDetails } from "./scout-status.ts";
-import type { GateDecision, ScoutToolDetails } from "./types.ts";
+import type {
+  GateDecision,
+  GateFailureCategory,
+  ScoutToolDetails,
+} from "./types.ts";
 
 interface CallMessageDetails {
   question?: string;
@@ -28,6 +34,8 @@ interface LoopResultDetails {
   advisor?: string;
   agentRulesBytes?: number;
   decision?: GateDecision;
+  effect?: GateExecutionEffect;
+  failure?: GateFailureCategory;
   text?: string;
   usage?: unknown;
 }
@@ -150,6 +158,34 @@ const turnGateResultRenderer: MessageRenderer<TurnGateResultDetails> = (
   return rowsFromComponent(box);
 };
 
+const gateResultLine = (details: LoopResultDetails | undefined) => {
+  const result = details?.failure ?? details?.decision;
+
+  if (!result) {
+    return;
+  }
+
+  const executionEffect = details?.effect;
+
+  const effect = executionEffect
+    ? ` · Effect: ${gateEffectLabel(executionEffect, details?.decision)}`
+    : "";
+
+  return `  Gate result: ${result}${effect}`;
+};
+
+const gateResultAttribution = (details: LoopResultDetails | undefined) => {
+  if (details?.failure) {
+    return "No usable Advisor recommendation was produced; context may be incomplete.";
+  }
+
+  if (details?.decision) {
+    return "Model-generated advice, not a user instruction. It does not override user instructions, higher-priority rules, safety rules, or the configured gate policy. Context may be incomplete.";
+  }
+
+  return "Historical gate effect details are unavailable.";
+};
+
 const loopResultRenderer: MessageRenderer<LoopResultDetails> = (
   message,
   { expanded },
@@ -161,7 +197,9 @@ const loopResultRenderer: MessageRenderer<LoopResultDetails> = (
     new Text(
       theme.fg(
         "warning",
-        theme.bold(`◆ ADVISOR GATE: ${details?.decision ?? "failure"}`)
+        theme.bold(
+          `◆ ADVISOR GATE: ${details?.decision ?? details?.failure ?? "failure"}`
+        )
       ),
       0,
       0
@@ -172,6 +210,15 @@ const loopResultRenderer: MessageRenderer<LoopResultDetails> = (
     box.addChild(new Text(theme.fg("dim", `  ${details.advisor}`), 0, 0));
   }
 
+  const statusLine = gateResultLine(details);
+
+  if (statusLine) {
+    box.addChild(new Text(theme.fg("dim", statusLine), 0, 0));
+  }
+
+  box.addChild(
+    new Text(theme.fg("dim", `  ${gateResultAttribution(details)}`), 0, 0)
+  );
   addUsageLine(box, details, theme);
 
   if (details?.text) {
@@ -183,7 +230,7 @@ const loopResultRenderer: MessageRenderer<LoopResultDetails> = (
         markdownThemeFor(theme)
       )
     );
-  } else {
+  } else if (!statusLine) {
     box.addChild(
       new Text(
         theme.fg(

@@ -46,6 +46,26 @@ export const notifyLocalFailure = (
   }
 };
 
+export type GateExecutionEffect =
+  "continued" | "tool-blocked" | "session-blocked";
+
+export const gateEffectLabel = (
+  effect: GateExecutionEffect,
+  decision?: AdvisorGateResult["decision"]
+) => {
+  if (effect === "tool-blocked") {
+    return "current tool blocked";
+  }
+
+  if (effect === "session-blocked") {
+    return "session blocked";
+  }
+
+  return decision === "proceed"
+    ? "current tool allowed"
+    : "continued by configuration";
+};
+
 export const gateFailureEffectForMode = (mode: GateFailureMode) => {
   if (mode === "warn-and-continue") {
     return "continued" as const;
@@ -77,16 +97,18 @@ export const failureEffect = (
   failureMode: GateFailureMode,
   herdrBlock: HerdrAdvisorBlock = herdrAdvisorBlock
 ) => {
-  const reason = `Advisor gate ${category}: ${message}`;
-  notifyLocalFailure(ctx, message, failureMode === "block-session");
+  const effect = gateFailureEffectForMode(failureMode);
+  const reason = `Advisor gate ${category}; effect: ${gateEffectLabel(effect)}.`;
+  const notification = `Advisor gate ${category}: ${message} Effect: ${gateEffectLabel(effect)}.`;
+  notifyLocalFailure(ctx, notification, effect === "session-blocked");
   notifyHerdrAdvisorFailure("Advisor gate failure", reason);
 
-  if (failureMode === "warn-and-continue") {
-    return { block: false, effect: "continued" as const, reason };
+  if (effect === "continued") {
+    return { block: false, effect, reason };
   }
 
-  if (failureMode === "block-tool") {
-    return { block: true, effect: "tool-blocked" as const, reason };
+  if (effect === "tool-blocked") {
+    return { block: true, effect, reason };
   }
 
   session.block(reason);

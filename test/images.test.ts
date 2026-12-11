@@ -100,18 +100,29 @@ const text = (request: any) =>
 
 describe("Advisor image disclosure", () => {
   test("forwards real image pixels from selected user and full-policy tool results", async () => {
-    const entries = [
-      userEntry,
-      {
-        id: "tool-image",
-        message: {
-          content: [image],
-          role: "toolResult",
-          toolName: "read",
-        },
-        type: "message",
+    const toolCall = {
+      id: "read-image",
+      message: {
+        content: [
+          { arguments: {}, id: "read-image", name: "read", type: "toolCall" },
+        ],
+        role: "assistant",
       },
-    ];
+      type: "message",
+    };
+
+    const toolImage = {
+      id: "tool-image",
+      message: {
+        content: [image],
+        role: "toolResult",
+        toolCallId: "read-image",
+        toolName: "read",
+      },
+      type: "message",
+    };
+
+    const entries = [userEntry, toolCall, toolImage];
 
     const request = await capturedConsultation(["text", "image"], entries);
     expect(pixels(request)).toEqual([image]);
@@ -127,7 +138,7 @@ describe("Advisor image disclosure", () => {
 
     const toolOnly = await capturedConsultation(
       ["text", "image"],
-      [entries[1]]
+      [toolCall, toolImage]
     );
 
     expect(pixels(toolOnly)).toEqual([image]);
@@ -143,12 +154,28 @@ describe("Advisor image disclosure", () => {
   });
 
   test("respects tool policy, text budget, format and size", async () => {
-    const toolEntry = {
-      message: { content: [image], role: "toolResult", toolName: "read" },
-      type: "message",
-    };
+    const toolEntry = [
+      {
+        message: {
+          content: [
+            { arguments: {}, id: "read-image", name: "read", type: "toolCall" },
+          ],
+          role: "assistant",
+        },
+        type: "message",
+      },
+      {
+        message: {
+          content: [image],
+          role: "toolResult",
+          toolCallId: "read-image",
+          toolName: "read",
+        },
+        type: "message",
+      },
+    ];
 
-    const policy = await capturedConsultation(["text", "image"], [toolEntry], {
+    const policy = await capturedConsultation(["text", "image"], toolEntry, {
       advisorToolPolicies: { read: "summary" },
     });
 
@@ -472,7 +499,7 @@ describe("Advisor image disclosure", () => {
     }
   });
 
-  test("does not forward older images omitted by the conversation budget", async () => {
+  test("forwards image pixels only when older user context is retained", async () => {
     const request = await capturedConsultation(
       ["text", "image"],
       [
@@ -485,8 +512,9 @@ describe("Advisor image disclosure", () => {
       { contextMaxChars: 300 }
     );
 
-    expect(pixels(request)).toEqual([]);
-    expect(text(request)).toContain("Older context omitted");
+    expect(pixels(request)).toEqual([image]);
+    expect(text(request)).toContain("Review this screenshot");
+    expect(text(request)).not.toContain("x".repeat(130));
   });
 
   test("Scout selection cannot forward pixels from an unselected group", async () => {

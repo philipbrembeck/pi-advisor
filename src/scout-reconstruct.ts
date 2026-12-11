@@ -24,10 +24,20 @@ export const reconstructScoutConversation = (
 
   const evidence = manifest.groups
     .filter((group) => group.required || selected.has(group.id))
-    .toSorted((left, right) => left.originalIndex - right.originalIndex)
-    .map((group) => group.content);
+    .flatMap((group) =>
+      group.constituents?.length
+        ? group.constituents
+        : [
+            {
+              content: group.content,
+              entryId: group.entryIds?.[0] ?? group.id,
+              originalIndex: group.originalIndex,
+            },
+          ]
+    )
+    .toSorted((left, right) => left.originalIndex - right.originalIndex);
 
-  const evidenceText = evidence.join("\n\n");
+  const evidenceText = evidence.map((item) => item.content).join("\n\n");
 
   if (maxChars <= 0) {
     return "";

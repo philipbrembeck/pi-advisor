@@ -1,6 +1,7 @@
 /** Shared Scout manifest types and transport limits. */
 
 import type { AdvisorToolPolicies } from "./config/types.ts";
+import type { FreshConversationSelection } from "./fresh-conversation.ts";
 
 export const SCOUT_MANIFEST_MAX_BYTES = 64 * 1024;
 export const SCOUT_MANIFEST_MAX_GROUPS = 64;
@@ -10,11 +11,17 @@ export const SCOUT_SELECTION_MAX_IDS = 32;
 export const SCOUT_SYNTHESIS_MAX_BYTES = 4 * 1024;
 
 export type ScoutGroupKind =
-  "compaction" | "user" | "assistant" | "tool-exchange" | "pending-invocation";
+  | "compaction"
+  | "omission"
+  | "user"
+  | "assistant"
+  | "tool-exchange"
+  | "pending-invocation";
 
 export interface ScoutContextGroup {
   bytes: number;
   content: string;
+  constituents?: { content: string; entryId: string; originalIndex: number }[];
   entryIds?: string[];
   id: string;
   kind: ScoutGroupKind;
@@ -48,6 +55,7 @@ export interface InvalidProtocolResult {
 
 export interface BuildScoutManifestOptions {
   currentInvocationId?: string;
+  freshSelection?: FreshConversationSelection;
   imageNonce?: string;
   /** @deprecated Use maxManifestBytes for the Scout transport budget. */
   maxBytes?: number;

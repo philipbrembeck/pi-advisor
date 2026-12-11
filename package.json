@@ -106,7 +106,7 @@
   "overrides": {
     "brace-expansion": "5.0.12",
     "braces": "github:micromatch/braces#d0d575e55e74a4e0218e5248fafb79efc3e54ebb",
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.1",
     "minimatch": "11.0.10",
     "ws": "8.23.1",
     "is-unicode-supported": "npm:@socketregistry/is-unicode-supported@1.0.5",

@@ -7,6 +7,7 @@ import {
 } from "./content-utils.ts";
 import type { RecordValue } from "./content-utils.ts";
 import { conversationEntry } from "./conversation.ts";
+import type { FreshConversationSelection } from "./fresh-conversation.ts";
 import { createScoutContextGroup as createGroup } from "./scout-group-serialization.ts";
 import { invalid, toolCallId, toolCalls } from "./scout-protocol.ts";
 import type {
@@ -119,7 +120,12 @@ const collectResults = (
   caps: DisclosureCaps,
   missing: Set<string>,
   resultParts: string[],
-  resultEntryIds: string[]
+  resultEntryIds: string[],
+  resultConstituents: {
+    content: string;
+    entryId: string;
+    originalIndex: number;
+  }[]
 ): string | undefined => {
   for (const [callIndex, callId] of callIds.entries()) {
     const resultMatch = resultsByCall.get(callId)?.[0];
@@ -155,6 +161,13 @@ const collectResults = (
 
     if (resultText) {
       resultParts.push(resultText);
+      resultConstituents.push({
+        content: resultText,
+        entryId: isString(resultMatch.entry.id)
+          ? resultMatch.entry.id
+          : String(resultMatch.index),
+        originalIndex: resultMatch.index,
+      });
     }
 
     resultEntryIds.push(
@@ -176,6 +189,11 @@ const missingOutcome = (
   missing: Set<string>,
   resultParts: string[],
   resultEntryIds: string[],
+  resultConstituents: {
+    content: string;
+    entryId: string;
+    originalIndex: number;
+  }[],
   caps: DisclosureCaps
 ): ToolExchangeOutcome => {
   const { currentInvocationId } = caps;
@@ -205,13 +223,23 @@ const missingOutcome = (
   );
 
   return {
-    group: createGroup(
-      index,
-      [entryId, ...resultEntryIds],
-      "pending-invocation",
-      [pendingDisclosed ?? disclosed, ...resultParts].join("\n\n"),
-      true
-    ),
+    group: {
+      ...createGroup(
+        index,
+        [entryId, ...resultEntryIds],
+        "pending-invocation",
+        [pendingDisclosed ?? disclosed, ...resultParts].join("\n\n"),
+        true
+      ),
+      constituents: [
+        {
+          content: pendingDisclosed ?? disclosed,
+          entryId,
+          originalIndex: index,
+        },
+        ...resultConstituents,
+      ],
+    },
     kind: "group",
   };
 };
@@ -250,6 +278,12 @@ const toolExchangeGroup = (
   const resultParts: string[] = [];
   const resultEntryIds: string[] = [];
 
+  const resultConstituents: {
+    content: string;
+    entryId: string;
+    originalIndex: number;
+  }[] = [];
+
   const matchFailure = collectResults(
     calls,
     callIds,
@@ -259,7 +293,8 @@ const toolExchangeGroup = (
     caps,
     missing,
     resultParts,
-    resultEntryIds
+    resultEntryIds,
+    resultConstituents
   );
 
   if (matchFailure) {
@@ -276,18 +311,25 @@ const toolExchangeGroup = (
       missing,
       resultParts,
       resultEntryIds,
+      resultConstituents,
       caps
     );
   }
 
   return {
-    group: createGroup(
-      index,
-      [entryId, ...resultEntryIds],
-      "tool-exchange",
-      [disclosed, ...resultParts].join("\n\n"),
-      false
-    ),
+    group: {
+      ...createGroup(
+        index,
+        [entryId, ...resultEntryIds],
+        "tool-exchange",
+        [disclosed, ...resultParts].join("\n\n"),
+        false
+      ),
+      constituents: [
+        { content: disclosed, entryId, originalIndex: index },
+        ...resultConstituents,
+      ],
+    },
     kind: "group",
   };
 };
@@ -406,8 +448,90 @@ const groupForEntry = (
   );
 };
 
-/** Second entry pass: groups each disclosed entry, delegating
- * assistant-with-calls entries to the tool-exchange builder. */
+const addExchangeInterveningEntries = (
+  group: ScoutContextGroup,
+  entries: unknown[],
+  selectedTexts: Map<number, string>,
+  selectedIndexes: Set<number> | undefined,
+  caps: DisclosureCaps,
+  absorbedIndexes: Set<number>
+) => {
+  const constituents = group.constituents ?? [];
+
+  if (!constituents.length) {
+    return group;
+  }
+
+  const first = Math.min(...constituents.map((item) => item.originalIndex));
+  const last = Math.max(...constituents.map((item) => item.originalIndex));
+  const included = new Set(constituents.map((item) => item.originalIndex));
+
+  for (let index = first + 1; index < last; index += 1) {
+    if (
+      included.has(index) ||
+      (selectedIndexes && !selectedIndexes.has(index))
+    ) {
+      continue;
+    }
+
+    const entry = entries[index];
+
+    const content =
+      selectedTexts.get(index) ??
+      conversationEntry(
+        entry,
+        caps.toolResultMaxLines,
+        caps.toolResultMaxBytes,
+        caps.policies,
+        caps.redact,
+        true,
+        caps.imageNonce
+      );
+
+    if (!content) {
+      continue;
+    }
+
+    const entryId =
+      isRecord(entry) && isString(entry.id) ? entry.id : String(index);
+
+    constituents.push({ content, entryId, originalIndex: index });
+    included.add(index);
+    absorbedIndexes.add(index);
+  }
+
+  const ordered = constituents.toSorted(
+    (left, right) => left.originalIndex - right.originalIndex
+  );
+
+  const joined = ordered.map((item) => item.content).join("\n\n");
+
+  return {
+    ...group,
+    bytes: byteLength(joined),
+    constituents: ordered,
+    content: joined,
+    entryIds: [...new Set(ordered.map((item) => item.entryId))],
+  };
+};
+
+const markRequiredGroups = (
+  group: ScoutContextGroup,
+  selection: FreshConversationSelection | undefined
+) => {
+  if (!selection) {
+    return group;
+  }
+
+  const requiredIds = new Set(selection.requiredEntryIds);
+
+  const required =
+    group.kind === "omission" ||
+    (group.entryIds ?? []).some((id) => requiredIds.has(id));
+
+  return { ...group, required };
+};
+
 export const buildGroups = (
   entries: unknown[],
   indexed: {
@@ -417,29 +541,65 @@ export const buildGroups = (
   },
   caps: DisclosureCaps & {
     maxGroupBytes: number;
-  }
+  },
+  freshSelection?: FreshConversationSelection
 ): GroupPass | InvalidProtocolResult => {
   const groups: ScoutContextGroup[] = [];
   const consumedResultIndexes = new Set<number>();
+
+  const selectedTexts = freshSelection
+    ? new Map(
+        freshSelection.entries.map(
+          (entry) => [entry.index, entry.text] as const
+        )
+      )
+    : new Map<number, string>();
+
+  const selectedIndexes = freshSelection
+    ? new Set(freshSelection.entries.map((entry) => entry.index))
+    : undefined;
+
+  const absorbedIndexes = new Set<number>();
   let protocolOmittedBytes = 0;
   let protocolOmittedCount = 0;
 
+  if (freshSelection?.omissionNotice) {
+    groups.push(
+      createGroup(
+        -1,
+        ["context-omission"],
+        "omission",
+        freshSelection.omissionNotice,
+        true
+      )
+    );
+  }
+
   for (let index = 0; index < entries.length; index += 1) {
+    if (
+      absorbedIndexes.has(index) ||
+      (selectedIndexes && !selectedIndexes.has(index))
+    ) {
+      continue;
+    }
+
     const entry = entries[index];
 
     if (!isRecord(entry)) {
       continue;
     }
 
-    const disclosed = conversationEntry(
-      entry,
-      caps.toolResultMaxLines,
-      caps.toolResultMaxBytes,
-      caps.policies,
-      caps.redact,
-      true,
-      caps.imageNonce
-    );
+    const disclosed =
+      selectedTexts.get(index) ??
+      conversationEntry(
+        entry,
+        caps.toolResultMaxLines,
+        caps.toolResultMaxBytes,
+        caps.policies,
+        caps.redact,
+        true,
+        caps.imageNonce
+      );
 
     if (!disclosed) {
       continue;
@@ -466,7 +626,23 @@ export const buildGroups = (
       protocolOmittedCount += 1;
       protocolOmittedBytes += outcome.bytes;
     } else if (outcome.kind === "group") {
-      groups.push(outcome.group);
+      let { group } = outcome;
+
+      if (
+        group.kind === "tool-exchange" ||
+        group.kind === "pending-invocation"
+      ) {
+        group = addExchangeInterveningEntries(
+          group,
+          entries,
+          selectedTexts,
+          selectedIndexes,
+          caps,
+          absorbedIndexes
+        );
+      }
+
+      groups.push(markRequiredGroups(group, freshSelection));
     }
   }
 

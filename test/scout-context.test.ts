@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { freshConversation } from "../src/fresh-conversation.ts";
 import {
   buildScoutManifest,
   reconstructScoutConversation,
@@ -314,6 +315,96 @@ describe("Scout context", () => {
     expect(
       built.manifest.groups.map((group) => group.content).join("\n")
     ).not.toContain("orphaned output");
+  });
+
+  test("does not send an oversized omitted user message to Scout", () => {
+    const entries = [user("u1", "private oversized request ".repeat(12))];
+    const ctx = context(entries);
+    const freshSelection = freshConversation(ctx, 80);
+
+    const built = buildScoutManifest(ctx, {
+      freshSelection,
+      maxConversationChars: 80,
+    });
+
+    expect(built.ok).toBe(true);
+
+    if (!built.ok) {
+      return;
+    }
+
+    const content = built.manifest.groups
+      .map((group) => group.content)
+      .join("\n");
+
+    expect(content).toContain("[Context omitted]");
+    expect(content).not.toContain("private oversized request");
+  });
+
+  test("fresh selection keeps the current exchange but omits an oversized interstitial user entry", () => {
+    const built = buildScoutManifest(
+      context([
+        assistant("a1", [
+          { arguments: {}, id: "current", name: "bash", type: "toolCall" },
+        ]),
+        user("u1", "oversized latest request ".repeat(8)),
+        result("r1", "current", "bash", "completed output"),
+      ]),
+      { currentInvocationId: "current", maxConversationChars: 140 }
+    );
+
+    expect(built.ok).toBe(true);
+
+    if (!built.ok) {
+      return;
+    }
+
+    const conversation = reconstructScoutConversation(
+      built.manifest,
+      built.manifest.groups.map((group) => group.id)
+    );
+
+    expect(conversation).toContain("Tool Call: bash");
+    expect(conversation).toContain("completed output");
+    expect(conversation).not.toContain("oversized latest request");
+    expect(conversation).toContain("[Context omitted]");
+  });
+
+  test("reconstructs an atomic tool exchange in original order around an intervening user entry", () => {
+    const entries = [
+      assistant("a1", [
+        { arguments: {}, id: "c1", name: "read", type: "toolCall" },
+      ]),
+      user("u1", "intervening user message"),
+      result("r1", "c1", "read", "late result"),
+      user("u2", "current request"),
+    ];
+
+    const built = buildScoutManifest(context(entries));
+
+    expect(built.ok).toBe(true);
+
+    if (!built.ok) {
+      return;
+    }
+
+    const exchange = built.manifest.groups.find(
+      (group) => group.kind === "tool-exchange"
+    );
+
+    expect(exchange?.content).toContain("late result");
+
+    const conversation = reconstructScoutConversation(built.manifest, [
+      exchange?.id ?? "",
+    ]);
+
+    expect(conversation.indexOf("Tool Call: read")).toBeGreaterThanOrEqual(0);
+    expect(conversation.indexOf("Tool Call: read")).toBeLessThan(
+      conversation.indexOf("intervening user message")
+    );
+    expect(conversation.indexOf("intervening user message")).toBeLessThan(
+      conversation.indexOf("late result")
+    );
   });
 
   test("pairs noncontiguous retained results by tool-call ID", () => {

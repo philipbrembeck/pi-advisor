@@ -128,8 +128,10 @@ Scout usage, latency, selection counts, pre-Scout omissions, and fallback reason
 
 ## Context and limits
 
-- `contextMaxChars` defaults to `15000`. It preserves complete semantic entries and adds an omission marker rather than splitting a message.
-- Set `contextMaxChars` to `0` to omit reconstructed history. `9007199254740991` is the persisted value for `ALL`.
+- `contextMaxChars` defaults to `15000`. Repository context spends its budget first; the remaining character budget is used for reconstructed conversation. Fresh Advisor requests retain the latest eligible text-bearing user-role entry only when the complete serialized entry and its separator fit within half of that remaining budget. If it is oversized, the whole entry is omitted, never excerpted, and older complete evidence may use the remaining space.
+- When the request supplies a current invocation ID, its complete assistant entry and available completed tool results are selected first if they fit with required omission metadata. If that group competes with the latest user entry, the invocation takes priority. Other complete, recent evidence fills what remains in original order; tool exchanges are selected atomically.
+- The user-role label is not authenticated human provenance. An extension may have generated a user-role message. Custom-role steers are not promoted into history.
+- Set `contextMaxChars` to `0` to omit reconstructed history and image markers. `9007199254740991` is the persisted value for `ALL`. Reset and compaction projection still apply: entries cleared by reset or removed by compaction cannot be recovered.
 - Tool results default to Pi's `2000` lines and `50 KiB` limits. Oversized results preserve their beginning and end with an omission marker.
 - `advisorLoopThreshold` is an integer of at least `2`; its default is `3`.
 - Omit `advisorMaxCallsPerSession` for an unlimited shared budget. Otherwise it must be a non-negative safe integer.
@@ -201,5 +203,7 @@ Malformed, missing, duplicate, or contradictory decisions are gate failures. The
 | `Decision: blocked`                                      | Block session   | Block tool action | Warn and continue   |
 
 `advisorBlockOnBlocked` controls whether a session block immediately aborts the active run. It never turns a session block into a tool-only block. A recorded session block remains fail-safe after `/advisor-off`; start a new session to resume tool execution.
+
+The TUI labels loop-gate output as Advisor-generated advice, not a user instruction. It displays the parsed decision separately from the actual enforced effect: `proceed` allows the tool, `revise` blocks the current tool, and `blocked` follows the failure mode above. Advice does not override user instructions, higher-priority rules, safety requirements, or gate enforcement. Gate context may be incomplete, and the Advisor is instructed to state material uncertainty rather than invent missing owner conditions.
 
 See [Privacy and data handling](privacy.md) for repository context, disclosure, redaction, and integrations.

@@ -16,6 +16,7 @@ import {
   executorRef,
   loadConfig,
   resetConfigCache,
+  setAdvisorCollapseResponsesRef,
   setShowUsageDetailsRef,
 } from "../src/config.ts";
 import { registerAdvisorTool } from "../src/tools.ts";
@@ -42,6 +43,13 @@ interface RegistryModel {
 interface SelectorTheme {
   bold: (value: string) => string;
   fg: (color: string, value: string) => string;
+}
+
+interface LoopGateRenderDetails {
+  advisor?: string;
+  decision?: "blocked" | "proceed" | "revise";
+  effect?: "continued" | "session-blocked" | "tool-blocked";
+  text?: string;
 }
 
 const modelsRegistry = (models: RegistryModel[]) => ({
@@ -664,6 +672,98 @@ describe("Advisor activation flow", () => {
       } else {
         process.env.PI_SUBAGENT_CHILD = previousChildMarker;
       }
+    }
+  });
+
+  test("renders actual gate effects and handles historical details safely", () => {
+    const { pi, renderers } = activationHarness();
+    registerAdvisorTool(pi);
+
+    const render = (details: LoopGateRenderDetails, expanded = true) =>
+      renderers
+        .get("advisor-loop-result")(
+          { content: [{ text: "status", type: "text" }], details },
+          { expanded },
+          plainTheme
+        )
+        .render(120)
+        .join("\n");
+
+    const revise = render({
+      advisor: "test/model",
+      decision: "revise",
+      effect: "tool-blocked",
+      text: "Respect the freeze hold.",
+    });
+
+    expect(revise).toContain(
+      "Gate result: revise · Effect: current tool blocked"
+    );
+    expect(revise).toContain("Model-generated advice, not a user instruction");
+    expect(revise).toContain("Respect the freeze hold.");
+    expect(revise).not.toContain("Decision: revise");
+
+    const headerOnly = render({
+      decision: "revise",
+      effect: "tool-blocked",
+      text: "",
+    });
+
+    expect(headerOnly).toContain(
+      "Gate result: revise · Effect: current tool blocked"
+    );
+    expect(headerOnly).not.toContain("status");
+
+    const continued = render({
+      decision: "blocked",
+      effect: "continued",
+      text: "Ask the user before continuing.",
+    });
+
+    expect(continued).toContain(
+      "Gate result: blocked · Effect: continued by configuration"
+    );
+
+    const historical = render({
+      decision: "proceed",
+      text: "Older advice without an effect field.",
+    });
+
+    expect(historical).toContain("Gate result: proceed");
+    expect(historical).not.toContain("Effect:");
+    expect(historical).not.toContain("current tool allowed");
+  });
+
+  test("preserves collapsed and expanded automatic gate advice", () => {
+    const { pi, renderers } = activationHarness();
+    registerAdvisorTool(pi);
+
+    setAdvisorCollapseResponsesRef(true);
+
+    const text = Array.from(
+      { length: 20 },
+      (_, index) => `line ${index + 1}`
+    ).join("\n");
+
+    const render = (expanded: boolean) =>
+      renderers
+        .get("advisor-loop-result")(
+          {
+            content: [{ text: "status", type: "text" }],
+            details: { decision: "proceed", effect: "continued", text },
+          },
+          { expanded },
+          plainTheme
+        )
+        .render(120)
+        .join("\n");
+
+    try {
+      expect(render(false)).toContain("… (8 more lines, Ctrl+O to expand)");
+      expect(render(false)).not.toContain("line 20");
+      expect(render(true)).toContain("line 20");
+    } finally {
+      setAdvisorCollapseResponsesRef(false);
     }
   });
 

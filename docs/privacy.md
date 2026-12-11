@@ -38,6 +38,16 @@ The `advisor_config` tool reads recognized effective settings and persisted glob
   - `exclude` omits both call details and output.
 - Tools not listed in `advisorToolPolicies`, including custom and newly added tools, use `full` for backward compatibility.
 
+## Reconstructed conversation selection
+
+Fresh Advisor requests apply selection only after Pi's projected branch, configured tool policies, and optional secret redaction. A reset boundary and compaction's retained range remain authoritative; cleared or compacted-out messages cannot be recovered.
+
+The latest eligible text-bearing user-role entry is retained only as a complete serialized entry and only when it fits within half of the remaining conversation budget, including its needed separator. If it does not fit, the entry is omitted whole; no excerpt or associated image pixels are sent. Other complete, recent evidence can fill the remaining space. A supplied current invocation ID gives priority to the entire assistant entry and its available completed results when that group fits. If it competes with the latest user entry, the invocation is retained and the user entry is omitted. Tool exchanges are selected atomically and reconstructed in original chronological order, including intervening eligible messages.
+
+A fixed `[Context omitted]` notice is reserved whenever evidence is omitted. More specific latest-user or current-invocation notices are included only when they fit; notices do not evict a retained current invocation. At a zero conversation budget, no history or history image markers are sent. `ALL` still retains the complete eligible projected branch, subject to normal disclosure policies and redaction.
+
+Pi's persisted user role does not reliably identify who authored a message. The selected latest user-role entry may have been produced by an extension; the role is not proof of human provenance. Custom-role steers are not included. The behavior can disclose an older, already-eligible user-role entry that a previous newest-suffix selection omitted. When Scout is enabled, it receives the same bounded selection and priorities. Scout is skipped if multiple calls are pending in the current assistant entry or if required groups exceed transport limits; on other Scout failures the Advisor receives the exact deterministic selection. Image pixels are attached only for original entries actually retained by the final deterministic or Scout selection and allowed by model capability and tool-image policy.
+
 ## Codemode disclosure
 
 Pi Codemode calls the same registered `ask_advisor` tool, with the same screening, context reconstruction, redaction, repository ceilings, and attachment consent. Nested tool results are not stored as transcript entries; pi-advisor does not retrieve them from Codemode's local variables or nested-call metadata.

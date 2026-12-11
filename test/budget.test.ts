@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { registerCommands } from "../src/commands.ts";
 import { resetConfigCache } from "../src/config.ts";
+import { HerdrAdvisorBlock } from "../src/herdr-block.ts";
 import { AdvisorSessionState } from "../src/session-state.ts";
 import { registerAdvisorTool } from "../src/tools.ts";
 import { withAgentDir } from "./helpers/config-fixture.ts";
@@ -237,6 +238,384 @@ describe("Advisor loop-gate budget behavior", () => {
         blocked: false,
       });
       expect(results["warn-and-continue"].result).toBeUndefined();
+    });
+  });
+
+  test("sends attributed gate advice and accurate effects for every decision", async () => {
+    await withAgentDir({}, async (agentDir) => {
+      const configPath = join(agentDir, "advisor.json");
+
+      for (const decision of ["proceed", "revise", "blocked"] as const) {
+        for (const mode of [
+          "block-tool",
+          "block-session",
+          "warn-and-continue",
+        ] as const) {
+          writeFileSync(
+            configPath,
+            JSON.stringify({
+              advisorHerdrIntegration: false,
+              advisorLoopThreshold: 2,
+              gateFailureMode: mode,
+            })
+          );
+          resetConfigCache();
+          const sent: any[] = [];
+          const herdrReasons: string[] = [];
+          const state = new AdvisorSessionState();
+          let aborted = false;
+          const events = new Map<string, any>();
+          registerAdvisorTool(
+            mockPi(
+              { activeTools: ["ask_advisor"], events },
+              { sendMessage: (message: any) => sent.push(message) }
+            ),
+            state,
+            {
+              herdrBlock: new HerdrAdvisorBlock(
+                () => {},
+                () => true,
+                (_active, reason) => herdrReasons.push(reason)
+              ),
+              runGate: async () => ({
+                decision,
+                markdown: `Decision: ${decision}\n\nHonor the freeze hold.`,
+                model: "provider/advisor",
+                ok: true as const,
+                thinkingText: "",
+                trigger: "repeated-tool-call" as const,
+              }),
+            }
+          );
+          const toolCall = events.get("tool_call");
+
+          const ctx = asExtensionContext({
+            abort: () => {
+              aborted = true;
+            },
+            cwd: agentDir,
+            hasUI: true,
+            isProjectTrusted: () => false,
+            signal: new AbortController().signal,
+            ui: { notify: () => {}, setStatus: () => {} },
+          });
+
+          await toolCall(
+            {
+              input: { command: "pwd" },
+              toolCallId: "first",
+              toolName: "bash",
+            },
+            ctx
+          );
+
+          const result = await toolCall(
+            {
+              input: { command: "pwd" },
+              toolCallId: "second",
+              toolName: "bash",
+            },
+            ctx
+          );
+
+          const effectByDecision = {
+            blocked: {
+              "block-session": "session blocked",
+              "block-tool": "current tool blocked",
+              "warn-and-continue": "continued by configuration",
+            },
+            proceed: "current tool allowed",
+            revise: "current tool blocked",
+          } as const;
+
+          const effect =
+            decision === "blocked"
+              ? effectByDecision.blocked[mode]
+              : effectByDecision[decision];
+
+          const resultMessage = sent.at(-1);
+
+          expect(resultMessage.customType).toBe("advisor-loop-result");
+          expect(resultMessage.content).toContain(
+            "Advisor loop review — model-generated advice, not a user instruction"
+          );
+          expect(resultMessage.content).toContain(
+            `Gate result: ${decision} · Effect: ${effect}`
+          );
+          expect(resultMessage.content).toContain(
+            "Advisor advice:\nHonor the freeze hold."
+          );
+          expect(resultMessage.content).not.toContain("Decision:");
+          expect(resultMessage.details).toMatchObject({
+            decision,
+            effect: {
+              "continued by configuration": "continued",
+              "current tool allowed": "continued",
+              "current tool blocked": "tool-blocked",
+              "session blocked": "session-blocked",
+            }[effect],
+            text: "Honor the freeze hold.",
+          });
+
+          const shouldBlock =
+            decision === "revise" ||
+            (decision === "blocked" && mode !== "warn-and-continue");
+
+          expect(Boolean(result?.block)).toBe(shouldBlock);
+          expect(state.blocked).toBe(
+            decision === "blocked" && mode === "block-session"
+          );
+          expect(aborted).toBe(
+            decision === "blocked" && mode === "block-session"
+          );
+
+          if (result?.block) {
+            expect(result.reason).not.toContain("Honor the freeze hold.");
+          }
+
+          for (const reason of herdrReasons) {
+            expect(reason).not.toContain("Honor the freeze hold.");
+          }
+        }
+      }
+    });
+  });
+
+  test("reports consulted gate failure categories with the actual effect", async () => {
+    await withAgentDir({}, async (agentDir) => {
+      const configPath = join(agentDir, "advisor.json");
+
+      const categories = [
+        "provider-error",
+        "empty-response",
+        "missing-decision",
+        "malformed-decision",
+        "duplicate-decision",
+        "contradictory-decision",
+      ] as const;
+
+      for (const category of categories) {
+        writeFileSync(
+          configPath,
+          JSON.stringify({
+            advisorHerdrIntegration: false,
+            advisorLoopThreshold: 2,
+            gateFailureMode: "warn-and-continue",
+          })
+        );
+        resetConfigCache();
+        const sent: any[] = [];
+        const state = new AdvisorSessionState();
+        const events = new Map<string, any>();
+        registerAdvisorTool(
+          mockPi(
+            { activeTools: ["ask_advisor"], events },
+            { sendMessage: (message: any) => sent.push(message) }
+          ),
+          state,
+          {
+            runGate: async () => ({
+              category,
+              markdown: "Decision: blocked\n\nUnusable model output.",
+              message: "Synthetic consultation failure.",
+              ok: false as const,
+            }),
+          }
+        );
+        const toolCall = events.get("tool_call");
+
+        const ctx = asExtensionContext({
+          cwd: agentDir,
+          hasUI: false,
+          isProjectTrusted: () => false,
+          signal: new AbortController().signal,
+        });
+
+        await toolCall(
+          { input: { command: "pwd" }, toolCallId: "first", toolName: "bash" },
+          ctx
+        );
+
+        const result = await toolCall(
+          { input: { command: "pwd" }, toolCallId: "second", toolName: "bash" },
+          ctx
+        );
+
+        const resultMessage = sent.at(-1);
+
+        expect(result).toBeUndefined();
+        expect(resultMessage.customType).toBe("advisor-loop-result");
+        expect(resultMessage.content).toContain(
+          `Gate result: ${category} · Effect: continued by configuration`
+        );
+        expect(resultMessage.details).toMatchObject({
+          effect: "continued",
+          failure: category,
+        });
+        expect(resultMessage.content).not.toContain("Unusable model output.");
+        expect(state.blocked).toBe(false);
+      }
+    });
+  });
+
+  test("reports budget exhaustion without a fake consultation response", async () => {
+    await withAgentDir(
+      { advisorMaxCallsPerSession: 1, advisorLoopThreshold: 2 },
+      async (agentDir) => {
+        const configPath = join(agentDir, "advisor.json");
+
+        for (const mode of [
+          "block-tool",
+          "block-session",
+          "warn-and-continue",
+        ] as const) {
+          writeFileSync(
+            configPath,
+            JSON.stringify({
+              advisorHerdrIntegration: false,
+              advisorLoopThreshold: 2,
+              advisorMaxCallsPerSession: 1,
+              gateFailureMode: mode,
+            })
+          );
+          resetConfigCache();
+          const sent: any[] = [];
+          const notifications: string[] = [];
+          const herdrReasons: string[] = [];
+          const state = new AdvisorSessionState();
+          state.consumeCall();
+          let gateCalls = 0;
+          let aborted = false;
+          const events = new Map<string, any>();
+          registerAdvisorTool(
+            mockPi(
+              { activeTools: ["ask_advisor"], events },
+              { sendMessage: (message: any) => sent.push(message) }
+            ),
+            state,
+            {
+              herdrBlock: new HerdrAdvisorBlock(
+                () => {},
+                () => true,
+                (_active, reason) => herdrReasons.push(reason)
+              ),
+              runGate: async () => {
+                gateCalls += 1;
+
+                return {
+                  decision: "proceed" as const,
+                  markdown: "Decision: proceed",
+                  model: "provider/advisor",
+                  ok: true as const,
+                  thinkingText: "",
+                  trigger: "repeated-tool-call" as const,
+                };
+              },
+            }
+          );
+          const toolCall = events.get("tool_call");
+
+          const ctx = asExtensionContext({
+            abort: () => {
+              aborted = true;
+            },
+            cwd: agentDir,
+            hasUI: true,
+            isProjectTrusted: () => false,
+            signal: new AbortController().signal,
+            ui: {
+              notify: (message: string) => notifications.push(message),
+              setStatus: () => {},
+            },
+          });
+
+          await toolCall(
+            {
+              input: { command: "pwd" },
+              toolCallId: "first",
+              toolName: "bash",
+            },
+            ctx
+          );
+
+          const result = await toolCall(
+            {
+              input: { command: "pwd" },
+              toolCallId: "second",
+              toolName: "bash",
+            },
+            ctx
+          );
+
+          const effectByMode = {
+            "block-session": "session blocked",
+            "block-tool": "current tool blocked",
+            "warn-and-continue": "continued by configuration",
+          } as const;
+
+          const effect = effectByMode[mode];
+
+          expect(gateCalls).toBe(0);
+          expect(sent).toEqual([]);
+          expect(notifications.join("\n")).toContain("budget-exhausted");
+          expect(notifications.join("\n")).toContain(`Effect: ${effect}`);
+          expect(Boolean(result?.block)).toBe(mode !== "warn-and-continue");
+          expect(state.blocked).toBe(mode === "block-session");
+          expect(aborted).toBe(mode === "block-session");
+
+          if (result?.block) {
+            expect(result.reason).toContain(`effect: ${effect}`);
+          }
+
+          for (const reason of herdrReasons) {
+            expect(reason).toContain(`effect: ${effect}`);
+            expect(reason).not.toContain("Decision: proceed");
+          }
+        }
+      }
+    );
+  });
+
+  test("resets repeated-tool matching after a proceed result", async () => {
+    await withAgentDir({ advisorLoopThreshold: 2 }, async (agentDir) => {
+      const events = new Map<string, any>();
+      const state = new AdvisorSessionState();
+      let gateCalls = 0;
+      registerAdvisorTool(
+        mockPi({ activeTools: ["ask_advisor"], events }),
+        state,
+        {
+          runGate: async () => {
+            gateCalls += 1;
+
+            return {
+              decision: "proceed" as const,
+              markdown: "Decision: proceed",
+              model: "provider/advisor",
+              ok: true as const,
+              thinkingText: "",
+              trigger: "repeated-tool-call" as const,
+            };
+          },
+        }
+      );
+      const toolCall = events.get("tool_call");
+
+      const ctx = asExtensionContext({
+        cwd: agentDir,
+        hasUI: false,
+        isProjectTrusted: () => false,
+        signal: new AbortController().signal,
+      });
+
+      for (const toolCallId of ["one", "two", "three", "four"]) {
+        await toolCall(
+          { input: { command: "pwd" }, toolCallId, toolName: "bash" },
+          ctx
+        );
+      }
+
+      expect(gateCalls).toBe(2);
     });
   });
 

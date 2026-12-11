@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+### Security
+
+- Updated the repository's `cross-spawn` override to 7.1.1 to address GHSA-w3gc-668g-rf8f in the dependency graph. This does not update separately installed Pi hosts.
+
+### Fixed
+
+- Fresh Advisor requests now prefer the latest complete text-bearing user-role entry within half of the remaining conversation budget, retain the current invocation first when it fits, and pass the same bounded selection to Scout and image attachment. Oversized messages are omitted whole; user-role is not treated as authenticated human provenance.
+- Attributed automatic loop-gate results to the Advisor and separated model advice from the actual enforced tool/session effect, without changing the existing decision or failure-mode matrix.
+
 ## 0.18.1 - 2026-12-03
 
 ### Security

@@ -6,6 +6,7 @@ import {
   advisorToolResultMaxBytesRef,
   advisorToolResultMaxLinesRef,
 } from "./config/state.ts";
+import { freshConversation } from "./fresh-conversation.ts";
 import { buildGroups, groupWireBytes } from "./scout-groups.ts";
 import type { DisclosureCaps, GroupPass } from "./scout-groups.ts";
 import { indexToolCalls } from "./scout-protocol.ts";
@@ -196,7 +197,23 @@ export const buildScoutManifest = (
     return indexed;
   }
 
-  const built = buildGroups(entries, indexed.index, caps);
+  const freshSelection =
+    options.freshSelection ??
+    (options.maxConversationChars === undefined
+      ? undefined
+      : freshConversation(
+          ctx,
+          options.maxConversationChars,
+          options.currentInvocationId,
+          caps.toolResultMaxLines,
+          caps.toolResultMaxBytes,
+          caps.policies,
+          caps.redact,
+          true,
+          caps.imageNonce
+        ));
+
+  const built = buildGroups(entries, indexed.index, caps, freshSelection);
 
   if (!built.ok) {
     return built;

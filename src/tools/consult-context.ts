@@ -16,6 +16,7 @@ import {
   advisorUntrackedContentRef,
   contextMaxCharsRef,
 } from "../config/state.ts";
+import { freshConversation } from "../fresh-conversation.ts";
 import { clampGitContextLevel, collectGitContext } from "../git.ts";
 import type { GitContextLevel } from "../git.ts";
 import { readImageFiles } from "../image-attachments.ts";
@@ -32,7 +33,6 @@ import type { ScoutLifecycleEvent, ScoutOutcome } from "../scout.ts";
 import {
   advisorGitContextBudget,
   advisorRepositoryContext,
-  advisorRequestConversation,
 } from "./prompts.ts";
 
 /** Maximum bytes for project preferences and the redacted draft. */
@@ -118,12 +118,19 @@ export const assembleConsultationContext = async (
 
   const imageNonce = randomUUID();
 
-  const legacyConversation = advisorRequestConversation(
+  const selection = freshConversation(
     ctx,
     conversationBudget,
+    options.currentInvocationId,
+    undefined,
+    undefined,
+    advisorToolPoliciesRef,
+    advisorRedactSecretsRef,
     true,
     imageNonce
   );
+
+  const legacyConversation = selection.conversation;
 
   const curated = await curateAdvisorConversation(
     ctx,
@@ -134,7 +141,8 @@ export const assembleConsultationContext = async (
     runAdvisorScout,
     options.currentInvocationId,
     conversationBudget,
-    imageNonce
+    imageNonce,
+    selection
   );
 
   const preferences = await readProjectPreferences(
@@ -219,9 +227,7 @@ export const assembleConsultationContext = async (
     ctx,
     curated.conversation,
     advisorToolPoliciesRef,
-    curated.scout?.ok === true
-      ? new Set<string>(curated.selectedEntryIds)
-      : undefined,
+    new Set<string>(curated.selectedEntryIds ?? selection.selectedEntryIds),
     imageNonce
   );
 

@@ -11588,11 +11588,6 @@ var readFiles = async (cwd, requested, enabled, redact, kind, totalLimit = ADVIS
 var readTrackedFiles = (cwd, requested, enabled, redact, totalLimit = ADVISOR_FILES_TOTAL_MAX_BYTES) => readFiles(cwd, requested, enabled, redact, "tracked", totalLimit);
 var readUntrackedFiles = (cwd, requested, enabled, redact, totalLimit = ADVISOR_FILES_TOTAL_MAX_BYTES) => readFiles(cwd, requested, enabled, redact, "untracked", totalLimit);
 
-// src/image-attachments.ts
-import { constants as constants2 } from "node:fs";
-import { lstat as lstat2, open as open2, realpath as realpath2 } from "node:fs/promises";
-import { resolve as resolve2 } from "node:path";
-
 // src/images.ts
 import { createHash } from "node:crypto";
 
@@ -11912,172 +11907,6 @@ var selectedConversationImages = (ctx, conversation, policies, selectedEntryIds,
   return { imagePartsSeen, selected: images };
 };
 
-// src/image-attachments.ts
-var readImageAttachment = async (root, name, mimeType, remaining) => {
-  const absolute = resolve2(root, name);
-  if (!within(root, absolute)) {
-    return;
-  }
-  const stats = await lstat2(absolute);
-  if (stats.isSymbolicLink() || !stats.isFile()) {
-    return;
-  }
-  const resolved = await realpath2(absolute);
-  if (!within(root, resolved)) {
-    return;
-  }
-  const flags = constants2.O_NOFOLLOW ? constants2.O_RDONLY + constants2.O_NOFOLLOW : constants2.O_RDONLY;
-  const file = await open2(resolved, flags);
-  try {
-    const opened = await file.stat();
-    if (!opened.isFile() || opened.size > ADVISOR_IMAGE_MAX_BYTES || opened.size > remaining) {
-      return;
-    }
-    const buffer = Buffer.alloc(opened.size + 1);
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-    if (bytesRead !== opened.size) {
-      return;
-    }
-    const image = imageFromBytes(buffer.subarray(0, bytesRead), mimeType);
-    return image ? { bytes: bytesRead, image, path: name } : undefined;
-  } finally {
-    await file.close();
-  }
-};
-var readImageFiles = async (cwd, requested, enabled, kind, remainingBytes, remainingCount) => {
-  const names = [
-    ...new Set(Array.isArray(requested) ? requested.filter((path) => isString(path) && imageFileCandidate(path)) : [])
-  ];
-  if (!enabled || !names.length) {
-    return { images: [], omitted: names.length };
-  }
-  const root = await repositoryRoot(cwd);
-  if (!root) {
-    return { images: [], omitted: names.length };
-  }
-  const seen = new Set;
-  const candidates = [];
-  for (const path of names) {
-    const name = normalizeRequestedPath(root, path);
-    if (!name || seen.has(name)) {
-      continue;
-    }
-    seen.add(name);
-    const mime = imageMime(name);
-    if (mime) {
-      candidates.push({ mime, name });
-    }
-  }
-  let permitted;
-  try {
-    permitted = permittedPaths(root, candidates.map((candidate) => candidate.name), kind);
-  } catch {
-    return { images: [], omitted: names.length };
-  }
-  const images = [];
-  let omitted = names.length - candidates.length;
-  let bytes = 0;
-  for (const { mime, name } of candidates) {
-    try {
-      const image = images.length < remainingCount && remainingBytes - bytes > 0 && permitted.has(name) ? await readImageAttachment(root, name, mime, remainingBytes - bytes) : undefined;
-      if (image) {
-        images.push(image);
-        bytes += image.bytes;
-      } else {
-        omitted += 1;
-      }
-    } catch {
-      omitted += 1;
-    }
-  }
-  return { images, omitted };
-};
-
-// src/preferences.ts
-import { constants as constants3 } from "node:fs";
-import { lstat as lstat3, open as open3, realpath as realpath3 } from "node:fs/promises";
-import { isAbsolute as isAbsolute2, join as join2, relative as relative2, resolve as resolve3, sep } from "node:path";
-import { getAgentDir as getAgentDir2 } from "@earendil-works/pi-coding-agent";
-var PREFERENCES_MAX_BYTES = 8 * 1024;
-var PREFERENCES_FILENAME = ["advisor-preferences", "md"].join(".");
-var AGENTS_FILENAME = "AGENTS.md";
-var inside = (root, candidate) => {
-  const path = relative2(root, candidate);
-  return path === "" || path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute2(path);
-};
-var hasSymlinkBelow = async (rootCandidate, candidate) => {
-  const root = resolve3(rootCandidate);
-  const target = resolve3(candidate);
-  if (!inside(root, target)) {
-    return true;
-  }
-  let current = root;
-  for (const part of relative2(root, target).split(sep).filter(Boolean)) {
-    current = join2(current, part);
-    const stats = await lstat3(current);
-    if (stats.isSymbolicLink()) {
-      return true;
-    }
-  }
-  return false;
-};
-var readTrustedText = async (candidate, rootCandidate, maxBytes, redact) => {
-  if (maxBytes <= 0) {
-    return;
-  }
-  try {
-    const root = await realpath3(rootCandidate);
-    if (await hasSymlinkBelow(rootCandidate, candidate)) {
-      return;
-    }
-    const stats = await lstat3(candidate);
-    if (stats.isSymbolicLink() || !stats.isFile()) {
-      return;
-    }
-    const resolved = await realpath3(candidate);
-    if (!inside(root, resolved)) {
-      return;
-    }
-    if (await hasSymlinkBelow(rootCandidate, candidate)) {
-      return;
-    }
-    const flags = constants3.O_NOFOLLOW ? constants3.O_RDONLY + constants3.O_NOFOLLOW : constants3.O_RDONLY;
-    const file = await open3(resolved, flags);
-    try {
-      const opened = await file.stat();
-      if (!opened.isFile() || opened.dev !== stats.dev || opened.ino !== stats.ino) {
-        return;
-      }
-      const buffer = Buffer.alloc(maxBytes + 1);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-      const source = buffer.subarray(0, bytesRead).toString("utf-8");
-      const capped = redactAndCapText(source, maxBytes, redact);
-      return { bytes: Buffer.byteLength(capped, "utf-8"), text: capped };
-    } finally {
-      await file.close();
-    }
-  } catch {}
-};
-var readProjectPreferences = (ctx, maxBytes = PREFERENCES_MAX_BYTES, redact = true) => {
-  if (!ctx.isProjectTrusted()) {
-    return Promise.resolve(undefined);
-  }
-  return readTrustedText(join2(ctx.cwd, ".pi", PREFERENCES_FILENAME), ctx.cwd, maxBytes, redact);
-};
-var readProjectRules = async (ctx, maxBytes = PREFERENCES_MAX_BYTES, redact = true) => {
-  if (!ctx.isProjectTrusted()) {
-    return { bytes: 0, withheldReason: "untrusted" };
-  }
-  const project = await readTrustedText(join2(ctx.cwd, AGENTS_FILENAME), ctx.cwd, maxBytes, redact);
-  const remaining = Math.max(0, maxBytes * 2 - (project?.bytes ?? 0));
-  const global = await readTrustedText(join2(getAgentDir2(), AGENTS_FILENAME), getAgentDir2(), Math.min(maxBytes, remaining), redact);
-  return {
-    bytes: (project?.bytes ?? 0) + (global?.bytes ?? 0),
-    global,
-    project
-  };
-};
-
 // src/tool-result-cap.ts
 var OMITTED_MARKER = "[... omitted tool-result section ...]";
 var collect = (candidates, maxEntries, maxContentBytes) => {
@@ -12268,6 +12097,608 @@ var recentConversation = (ctx, maxChars = 15000, toolResultMaxLines = advisorToo
   return selectRecentEntries(entries, maxChars);
 };
 
+// src/fresh-conversation-index.ts
+var callId = (part) => isString(part.id) ? part.id : undefined;
+var pendingAdvisorArguments = (part) => {
+  const value = isRecordOf(part.arguments) ? part.arguments : {};
+  const allowed = {};
+  for (const key of ["gitContext", "question"]) {
+    if (key in value) {
+      allowed[key] = value[key];
+    }
+  }
+  return allowed;
+};
+var serializeEntry = (entry, index, options) => {
+  const {
+    completedCallIds,
+    currentAssistantIndex,
+    describeImages,
+    imageNonce,
+    policies,
+    redact,
+    toolResultMaxBytes,
+    toolResultMaxLines
+  } = options;
+  if (index !== currentAssistantIndex || !isRecordOf(entry) || entry.type !== "message" || !isRecordOf(entry.message) || entry.message.role !== "assistant") {
+    return conversationEntry(entry, toolResultMaxLines, toolResultMaxBytes, policies, redact, describeImages, imageNonce);
+  }
+  const { message } = entry;
+  const content = contentParts(message.content).map((part) => {
+    if (!isRecordOf(part) || part.type !== "toolCall" || part.name !== "ask_advisor") {
+      return part;
+    }
+    const id = callId(part);
+    return id && !completedCallIds.has(id) ? { ...part, arguments: pendingAdvisorArguments(part) } : part;
+  });
+  return conversationEntry({ type: "message", message: { content, role: "assistant" } }, toolResultMaxLines, toolResultMaxBytes, policies, redact, describeImages, imageNonce);
+};
+var indexFreshEntries = (source) => {
+  const callOwners = new Map;
+  const resultsByCall = new Map;
+  for (const [index, entry] of source.entries()) {
+    if (!isRecordOf(entry) || entry.type !== "message" || !isRecordOf(entry.message)) {
+      continue;
+    }
+    if (entry.message.role === "assistant") {
+      for (const part of contentParts(entry.message.content)) {
+        if (!isRecordOf(part) || part.type !== "toolCall") {
+          continue;
+        }
+        const id = callId(part);
+        if (id) {
+          callOwners.set(id, {
+            index,
+            name: isString(part.name) ? part.name : "unknown"
+          });
+        }
+      }
+    } else if (entry.message.role === "toolResult" && isString(entry.message.toolCallId)) {
+      const id = entry.message.toolCallId;
+      const indexes = resultsByCall.get(id) ?? [];
+      indexes.push(index);
+      resultsByCall.set(id, indexes);
+    }
+  }
+  const completedCallIds = new Set;
+  for (const [id, indexes] of resultsByCall) {
+    const owner = callOwners.get(id);
+    if (owner && indexes.some((index) => index > owner.index)) {
+      completedCallIds.add(id);
+    }
+  }
+  return { callOwners, completedCallIds, resultsByCall };
+};
+var serializeFreshEntries = (source, options, callOwners) => {
+  const serialized = new Map;
+  let orphanResults = 0;
+  for (const [index, entry] of source.entries()) {
+    const text = serializeEntry(entry, index, options);
+    if (text !== undefined) {
+      serialized.set(index, {
+        id: isRecordOf(entry) && isString(entry.id) ? entry.id : String(index),
+        index,
+        text
+      });
+    }
+    if (isRecordOf(entry) && entry.type === "message" && isRecordOf(entry.message) && entry.message.role === "toolResult") {
+      const id = entry.message.toolCallId;
+      const owner = isString(id) ? callOwners.get(id) : undefined;
+      if ((!owner || owner.index >= index) && serialized.delete(index)) {
+        orphanResults += 1;
+      }
+    }
+  }
+  return { orphanResults, serialized };
+};
+
+// src/fresh-conversation-data.ts
+var assistantGroupIndexes = (index, content, serialized, resultsByCall) => {
+  const ids = [];
+  for (const part of contentParts(content)) {
+    if (isRecordOf(part) && part.type === "toolCall") {
+      const id = callId(part);
+      if (id) {
+        ids.push(id);
+      }
+    }
+  }
+  const indexes = [index];
+  for (const id of ids) {
+    for (const resultIndex of resultsByCall.get(id) ?? []) {
+      if (resultIndex > index && serialized.has(resultIndex)) {
+        indexes.push(resultIndex);
+      }
+    }
+  }
+  return [...new Set(indexes)].toSorted((left, right) => left - right);
+};
+var groupFreshEntries = (source, serialized, resultsByCall, callOwners) => {
+  const groups = [];
+  const assigned = new Set;
+  for (const [index, entry] of source.entries()) {
+    if (!isRecordOf(entry) || entry.type !== "message" || !isRecordOf(entry.message)) {
+      if (serialized.has(index)) {
+        groups.push({ indexes: [index] });
+        assigned.add(index);
+      }
+      continue;
+    }
+    const { message } = entry;
+    if (message.role === "toolResult") {
+      continue;
+    }
+    const indexes = message.role === "assistant" ? assistantGroupIndexes(index, message.content, serialized, resultsByCall) : [index];
+    const retained = indexes.filter((item) => serialized.has(item));
+    if (retained.length) {
+      groups.push({ indexes: retained });
+      for (const item of retained) {
+        assigned.add(item);
+      }
+    }
+  }
+  for (const index of serialized.keys()) {
+    if (assigned.has(index)) {
+      continue;
+    }
+    const entry = source[index];
+    if (isRecordOf(entry) && entry.type === "message" && isRecordOf(entry.message) && entry.message.role === "toolResult") {
+      const id = entry.message.toolCallId;
+      const owner = isString(id) ? callOwners.get(id) : undefined;
+      if (owner && owner.index < index) {
+        continue;
+      }
+    }
+    groups.push({ indexes: [index] });
+  }
+  return groups.toSorted((left, right) => left.indexes[0] - right.indexes[0]);
+};
+var latestTextUserIndex = (source, serialized, redact) => source.findLastIndex((entry, index) => {
+  if (!serialized.has(index) || !isRecordOf(entry) || entry.type !== "message" || !isRecordOf(entry.message) || entry.message.role !== "user") {
+    return false;
+  }
+  const text = textFrom(entry.message.content);
+  return Boolean((redact ? redactSecrets(text) : text).trim());
+});
+var pendingCallCount = (source, currentAssistantIndex, resultsByCall) => {
+  const currentEntry = source[currentAssistantIndex];
+  if (!isRecordOf(currentEntry) || currentEntry.type !== "message" || !isRecordOf(currentEntry.message)) {
+    return 0;
+  }
+  return contentParts(currentEntry.message.content).filter((part) => {
+    if (!isRecordOf(part) || part.type !== "toolCall") {
+      return false;
+    }
+    const id = callId(part);
+    return id !== undefined && !(resultsByCall.get(id) ?? []).some((index) => index > currentAssistantIndex);
+  }).length;
+};
+var entriesLength = (indexes, entries) => {
+  let length = Math.max(0, indexes.size - 1) * 2;
+  for (const index of indexes) {
+    length += entries.get(index)?.text.length ?? 0;
+  }
+  return length;
+};
+var orderedEntries = (indexes, entries) => [...indexes].toSorted((left, right) => left - right).flatMap((index) => {
+  const entry = entries.get(index);
+  return entry ? [entry] : [];
+});
+
+// src/fresh-conversation-result.ts
+var requiredEntryIds = (selected, latestUserIndex, currentGroup, serialized) => {
+  const ids = new Set;
+  const latestUser = serialized.get(latestUserIndex);
+  if (latestUser && selected.has(latestUserIndex)) {
+    ids.add(latestUser.id);
+  }
+  if (currentGroup && currentGroup.indexes.every((index) => selected.has(index))) {
+    for (const index of currentGroup.indexes) {
+      const entry = serialized.get(index);
+      if (entry) {
+        ids.add(entry.id);
+      }
+    }
+  }
+  return [...ids];
+};
+var completeSelection = (conversation, entries, latestUserIndex, currentGroup, serialized) => ({
+  conversation,
+  currentInvocationUnavailable: false,
+  entries,
+  requiredEntryIds: requiredEntryIds(new Set(serialized.keys()), latestUserIndex, currentGroup, serialized),
+  selectedEntryIds: entries.map((entry) => entry.id),
+  siblingResultsUnavailable: false
+});
+
+// src/fresh-conversation-budget.ts
+var CONVERSATION_SEPARATOR = `
+
+`;
+var CONTEXT_OMITTED = "[Context omitted]";
+var SIBLING_NOTICE = "Current assistant entry has multiple pending calls; sibling results are unavailable.";
+var safePrefix = (value, maxChars) => {
+  let result = "";
+  for (const character of value) {
+    if (result.length + character.length > maxChars) {
+      break;
+    }
+    result += character;
+  }
+  return result;
+};
+var selectionNoticeLength = (input) => {
+  const prefix = input.contextOmissions ? CONTEXT_OMITTED.length : 0;
+  const sibling = input.pendingSiblings ? SIBLING_NOTICE.length + (prefix ? 1 : 0) : 0;
+  return prefix + sibling + CONVERSATION_SEPARATOR.length;
+};
+var requiredSelection = (input) => {
+  const selected = new Set;
+  const { currentGroup, currentInvocationId, maxChars, serialized } = input;
+  const fits = (candidate) => selectionNoticeLength(input) + entriesLength(candidate, serialized) <= maxChars;
+  let currentOmitted = input.currentInvocationUnavailable;
+  if (currentGroup && fits(new Set(currentGroup.indexes))) {
+    for (const index of currentGroup.indexes) {
+      selected.add(index);
+    }
+  } else if (currentInvocationId !== undefined) {
+    currentOmitted = true;
+  }
+  let latestUserOmission;
+  const { latestUserIndex } = input;
+  if (latestUserIndex !== -1 && !selected.has(latestUserIndex)) {
+    const latest = serialized.get(latestUserIndex);
+    const share = Math.floor(maxChars / 2);
+    const markerCost = input.contextOmissions ? CONTEXT_OMITTED.length : 0;
+    const cost = (latest?.text.length ?? 0) + CONVERSATION_SEPARATOR.length + markerCost;
+    if (!latest || cost > share) {
+      latestUserOmission = "Latest user message omitted: it exceeds its reserved share.";
+    } else {
+      const candidate = new Set(selected);
+      candidate.add(latestUserIndex);
+      if (fits(candidate)) {
+        selected.add(latestUserIndex);
+      } else {
+        latestUserOmission = currentGroup ? "Latest user message omitted: it does not fit with the current invocation." : "Latest user message omitted: it does not fit the remaining budget.";
+      }
+    }
+  }
+  return { currentOmitted, latestUserOmission, selected };
+};
+var fillRecentGroups = (selected, groups, input, protectedIndexes) => {
+  const { maxChars, serialized } = input;
+  const fits = (candidate) => selectionNoticeLength(input) + entriesLength(candidate, serialized) <= maxChars;
+  for (const group of groups.toReversed()) {
+    if (group.indexes.some((index) => protectedIndexes.has(index)) || group.indexes.some((index) => selected.has(index))) {
+      continue;
+    }
+    const candidate = new Set(selected);
+    for (const index of group.indexes) {
+      candidate.add(index);
+    }
+    if (fits(candidate)) {
+      for (const index of candidate) {
+        selected.add(index);
+      }
+    }
+  }
+};
+var omissionDetails = (latestUserOmission, currentOmitted, currentInvocationUnavailable) => {
+  const details = [];
+  if (latestUserOmission) {
+    details.push(latestUserOmission);
+  }
+  if (currentOmitted) {
+    details.push(currentInvocationUnavailable ? "Current invocation unavailable in the projected context." : "Current invocation omitted: it does not fit the available budget.");
+  }
+  return details;
+};
+var selectedResult = (input, selected, currentOmitted, latestUserOmission) => {
+  const {
+    currentGroup,
+    currentInvocationUnavailable,
+    latestUserIndex,
+    maxChars,
+    orphanResults,
+    pendingSiblings,
+    serialized
+  } = input;
+  const omittedEntries = [...serialized.keys()].some((index) => !selected.has(index));
+  const needsContextMarker = omittedEntries || orphanResults > 0 || currentOmitted;
+  const entries = orderedEntries(selected, serialized);
+  const evidence = entries.map((entry) => entry.text).join(CONVERSATION_SEPARATOR);
+  let marker = needsContextMarker ? CONTEXT_OMITTED : "";
+  if (pendingSiblings) {
+    marker = marker ? `${marker}
+${SIBLING_NOTICE}` : SIBLING_NOTICE;
+  }
+  for (const detail of omissionDetails(latestUserOmission, currentOmitted, currentInvocationUnavailable)) {
+    const candidate = `${marker}
+${detail}`;
+    const separator = evidence ? CONVERSATION_SEPARATOR : "";
+    if (marker && candidate.length + separator.length + evidence.length <= maxChars) {
+      marker = candidate;
+    }
+  }
+  if (!marker) {
+    return {
+      conversation: evidence,
+      currentInvocationUnavailable,
+      entries,
+      requiredEntryIds: requiredEntryIds(selected, latestUserIndex, currentGroup, serialized),
+      selectedEntryIds: entries.map((entry) => entry.id),
+      siblingResultsUnavailable: pendingSiblings
+    };
+  }
+  const separator = evidence ? CONVERSATION_SEPARATOR : "";
+  const totalLength = marker.length + separator.length + evidence.length;
+  if (totalLength > maxChars) {
+    const prefix = safePrefix(CONTEXT_OMITTED, maxChars);
+    return {
+      conversation: prefix,
+      currentInvocationUnavailable,
+      entries: [],
+      omissionNotice: prefix,
+      requiredEntryIds: [],
+      selectedEntryIds: [],
+      siblingResultsUnavailable: pendingSiblings
+    };
+  }
+  return {
+    conversation: `${marker}${separator}${evidence}`,
+    currentInvocationUnavailable,
+    entries,
+    latestUserOmission,
+    omissionNotice: marker,
+    requiredEntryIds: requiredEntryIds(selected, latestUserIndex, currentGroup, serialized),
+    selectedEntryIds: entries.map((entry) => entry.id),
+    siblingResultsUnavailable: pendingSiblings
+  };
+};
+var selectWithinBudget = (input) => {
+  const { currentOmitted, latestUserOmission, selected } = requiredSelection(input);
+  const protectedIndexes = new Set;
+  if (latestUserOmission && input.latestUserIndex !== -1) {
+    protectedIndexes.add(input.latestUserIndex);
+  }
+  if (currentOmitted && input.currentGroup) {
+    for (const index of input.currentGroup.indexes) {
+      protectedIndexes.add(index);
+    }
+  }
+  fillRecentGroups(selected, input.groups, input, protectedIndexes);
+  return selectedResult(input, selected, currentOmitted, latestUserOmission);
+};
+
+// src/fresh-conversation.ts
+var countPending = (source, currentAssistantIndex, resultsByCall) => pendingCallCount(source, currentAssistantIndex, resultsByCall) > 1;
+var prepareSelection = (ctx, maxChars, currentInvocationId, toolResultMaxLines, toolResultMaxBytes, policies, redact, describeImages, imageNonce) => {
+  const source = sessionContextEntries(ctx);
+  const indexed = indexFreshEntries(source);
+  const currentOwner = currentInvocationId ? indexed.callOwners.get(currentInvocationId) : undefined;
+  const currentAssistantIndex = currentOwner?.index ?? -1;
+  const { orphanResults, serialized } = serializeFreshEntries(source, {
+    completedCallIds: indexed.completedCallIds,
+    currentAssistantIndex,
+    describeImages,
+    imageNonce,
+    policies,
+    redact,
+    toolResultMaxBytes,
+    toolResultMaxLines
+  }, indexed.callOwners);
+  const groups = groupFreshEntries(source, serialized, indexed.resultsByCall, indexed.callOwners);
+  const latestUserIndex = latestTextUserIndex(source, serialized, redact);
+  const currentGroup = currentOwner ? groups.find((group) => group.indexes.includes(currentOwner.index)) : undefined;
+  const pendingSiblings = countPending(source, currentAssistantIndex, indexed.resultsByCall);
+  const currentInvocationUnavailable = currentInvocationId !== undefined && !currentOwner;
+  const allEntries = orderedEntries(serialized.keys(), serialized);
+  const completeConversation = allEntries.map((entry) => entry.text).join(CONVERSATION_SEPARATOR);
+  const latestUser = serialized.get(latestUserIndex);
+  const latestUserFitsShare = !latestUser || latestUser.text.length + CONVERSATION_SEPARATOR.length <= Math.floor(maxChars / 2);
+  const allFits = completeConversation.length <= maxChars && latestUserFitsShare;
+  const input = {
+    currentInvocationId,
+    currentGroup,
+    currentInvocationUnavailable,
+    contextOmissions: !allFits || orphanResults > 0 || currentInvocationUnavailable,
+    groups,
+    latestUserIndex,
+    maxChars,
+    orphanResults,
+    pendingSiblings,
+    serialized
+  };
+  return { allEntries, allFits, completeConversation, input };
+};
+var freshConversation = (ctx, maxChars, currentInvocationId, toolResultMaxLines = advisorToolResultMaxLinesRef, toolResultMaxBytes = advisorToolResultMaxBytesRef, policies = advisorToolPoliciesRef, redact = advisorRedactSecretsRef, describeImages = false, imageNonce = "") => {
+  if (maxChars <= 0) {
+    return {
+      conversation: "",
+      currentInvocationUnavailable: currentInvocationId !== undefined,
+      entries: [],
+      requiredEntryIds: [],
+      selectedEntryIds: [],
+      siblingResultsUnavailable: false
+    };
+  }
+  const prepared = prepareSelection(ctx, maxChars, currentInvocationId, toolResultMaxLines, toolResultMaxBytes, policies, redact, describeImages, imageNonce);
+  const { allEntries, allFits, completeConversation, input } = prepared;
+  if (allFits && input.orphanResults === 0 && !input.currentInvocationUnavailable && !input.pendingSiblings) {
+    return completeSelection(completeConversation, allEntries, input.latestUserIndex, input.currentGroup, input.serialized);
+  }
+  return selectWithinBudget(input);
+};
+
+// src/image-attachments.ts
+import { constants as constants2 } from "node:fs";
+import { lstat as lstat2, open as open2, realpath as realpath2 } from "node:fs/promises";
+import { resolve as resolve2 } from "node:path";
+var readImageAttachment = async (root, name, mimeType, remaining) => {
+  const absolute = resolve2(root, name);
+  if (!within(root, absolute)) {
+    return;
+  }
+  const stats = await lstat2(absolute);
+  if (stats.isSymbolicLink() || !stats.isFile()) {
+    return;
+  }
+  const resolved = await realpath2(absolute);
+  if (!within(root, resolved)) {
+    return;
+  }
+  const flags = constants2.O_NOFOLLOW ? constants2.O_RDONLY + constants2.O_NOFOLLOW : constants2.O_RDONLY;
+  const file = await open2(resolved, flags);
+  try {
+    const opened = await file.stat();
+    if (!opened.isFile() || opened.size > ADVISOR_IMAGE_MAX_BYTES || opened.size > remaining) {
+      return;
+    }
+    const buffer = Buffer.alloc(opened.size + 1);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    if (bytesRead !== opened.size) {
+      return;
+    }
+    const image = imageFromBytes(buffer.subarray(0, bytesRead), mimeType);
+    return image ? { bytes: bytesRead, image, path: name } : undefined;
+  } finally {
+    await file.close();
+  }
+};
+var readImageFiles = async (cwd, requested, enabled, kind, remainingBytes, remainingCount) => {
+  const names = [
+    ...new Set(Array.isArray(requested) ? requested.filter((path) => isString(path) && imageFileCandidate(path)) : [])
+  ];
+  if (!enabled || !names.length) {
+    return { images: [], omitted: names.length };
+  }
+  const root = await repositoryRoot(cwd);
+  if (!root) {
+    return { images: [], omitted: names.length };
+  }
+  const seen = new Set;
+  const candidates = [];
+  for (const path of names) {
+    const name = normalizeRequestedPath(root, path);
+    if (!name || seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    const mime = imageMime(name);
+    if (mime) {
+      candidates.push({ mime, name });
+    }
+  }
+  let permitted;
+  try {
+    permitted = permittedPaths(root, candidates.map((candidate) => candidate.name), kind);
+  } catch {
+    return { images: [], omitted: names.length };
+  }
+  const images = [];
+  let omitted = names.length - candidates.length;
+  let bytes = 0;
+  for (const { mime, name } of candidates) {
+    try {
+      const image = images.length < remainingCount && remainingBytes - bytes > 0 && permitted.has(name) ? await readImageAttachment(root, name, mime, remainingBytes - bytes) : undefined;
+      if (image) {
+        images.push(image);
+        bytes += image.bytes;
+      } else {
+        omitted += 1;
+      }
+    } catch {
+      omitted += 1;
+    }
+  }
+  return { images, omitted };
+};
+
+// src/preferences.ts
+import { constants as constants3 } from "node:fs";
+import { lstat as lstat3, open as open3, realpath as realpath3 } from "node:fs/promises";
+import { isAbsolute as isAbsolute2, join as join2, relative as relative2, resolve as resolve3, sep } from "node:path";
+import { getAgentDir as getAgentDir2 } from "@earendil-works/pi-coding-agent";
+var PREFERENCES_MAX_BYTES = 8 * 1024;
+var PREFERENCES_FILENAME = ["advisor-preferences", "md"].join(".");
+var AGENTS_FILENAME = "AGENTS.md";
+var inside = (root, candidate) => {
+  const path = relative2(root, candidate);
+  return path === "" || path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute2(path);
+};
+var hasSymlinkBelow = async (rootCandidate, candidate) => {
+  const root = resolve3(rootCandidate);
+  const target = resolve3(candidate);
+  if (!inside(root, target)) {
+    return true;
+  }
+  let current = root;
+  for (const part of relative2(root, target).split(sep).filter(Boolean)) {
+    current = join2(current, part);
+    const stats = await lstat3(current);
+    if (stats.isSymbolicLink()) {
+      return true;
+    }
+  }
+  return false;
+};
+var readTrustedText = async (candidate, rootCandidate, maxBytes, redact) => {
+  if (maxBytes <= 0) {
+    return;
+  }
+  try {
+    const root = await realpath3(rootCandidate);
+    if (await hasSymlinkBelow(rootCandidate, candidate)) {
+      return;
+    }
+    const stats = await lstat3(candidate);
+    if (stats.isSymbolicLink() || !stats.isFile()) {
+      return;
+    }
+    const resolved = await realpath3(candidate);
+    if (!inside(root, resolved)) {
+      return;
+    }
+    if (await hasSymlinkBelow(rootCandidate, candidate)) {
+      return;
+    }
+    const flags = constants3.O_NOFOLLOW ? constants3.O_RDONLY + constants3.O_NOFOLLOW : constants3.O_RDONLY;
+    const file = await open3(resolved, flags);
+    try {
+      const opened = await file.stat();
+      if (!opened.isFile() || opened.dev !== stats.dev || opened.ino !== stats.ino) {
+        return;
+      }
+      const buffer = Buffer.alloc(maxBytes + 1);
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+      const source = buffer.subarray(0, bytesRead).toString("utf-8");
+      const capped = redactAndCapText(source, maxBytes, redact);
+      return { bytes: Buffer.byteLength(capped, "utf-8"), text: capped };
+    } finally {
+      await file.close();
+    }
+  } catch {}
+};
+var readProjectPreferences = (ctx, maxBytes = PREFERENCES_MAX_BYTES, redact = true) => {
+  if (!ctx.isProjectTrusted()) {
+    return Promise.resolve(undefined);
+  }
+  return readTrustedText(join2(ctx.cwd, ".pi", PREFERENCES_FILENAME), ctx.cwd, maxBytes, redact);
+};
+var readProjectRules = async (ctx, maxBytes = PREFERENCES_MAX_BYTES, redact = true) => {
+  if (!ctx.isProjectTrusted()) {
+    return { bytes: 0, withheldReason: "untrusted" };
+  }
+  const project = await readTrustedText(join2(ctx.cwd, AGENTS_FILENAME), ctx.cwd, maxBytes, redact);
+  const remaining = Math.max(0, maxBytes * 2 - (project?.bytes ?? 0));
+  const global = await readTrustedText(join2(getAgentDir2(), AGENTS_FILENAME), getAgentDir2(), Math.min(maxBytes, remaining), redact);
+  return {
+    bytes: (project?.bytes ?? 0) + (global?.bytes ?? 0),
+    global,
+    project
+  };
+};
+
 // src/scout-group-serialization.ts
 import { createHash as createHash2 } from "node:crypto";
 
@@ -12288,6 +12719,7 @@ var labelFor = (kind, content) => {
     assistant: "Executor",
     compaction: "Compaction summary",
     "pending-invocation": "Current Advisor invocation",
+    omission: "Omitted context notice",
     "tool-exchange": "Tool exchange",
     user: "User request"
   };
@@ -12389,7 +12821,7 @@ var indexToolCalls = (entries) => {
 };
 
 // src/scout-groups.ts
-var pendingAdvisorArguments = (part) => {
+var pendingAdvisorArguments2 = (part) => {
   const value = isRecord(part.arguments) ? part.arguments : {};
   const allowed = {};
   for (const key of ["gitContext", "question"]) {
@@ -12408,7 +12840,7 @@ var pendingInvocationDisclosure = (entry, invocationId, toolResultMaxLines, tool
     if (!isRecord(part) || part.type !== "toolCall" || toolCallId(part) !== invocationId || part.name !== "ask_advisor") {
       return part;
     }
-    return { ...part, arguments: pendingAdvisorArguments(part) };
+    return { ...part, arguments: pendingAdvisorArguments2(part) };
   });
   return conversationEntry({ ...entry, message: { ...message, content } }, toolResultMaxLines, toolResultMaxBytes, policies, redact, true, imageNonce);
 };
@@ -12418,7 +12850,7 @@ var adjacentResultMismatch = (immediate, index, callIds, callOwners) => {
   }
   return;
 };
-var collectResults = (calls, callIds, index, resultsByCall, consumedResultIndexes, caps, missing, resultParts, resultEntryIds) => {
+var collectResults = (calls, callIds, index, resultsByCall, consumedResultIndexes, caps, missing, resultParts, resultEntryIds, resultConstituents) => {
   for (const [callIndex, callId] of callIds.entries()) {
     const resultMatch = resultsByCall.get(callId)?.[0];
     if (!resultMatch) {
@@ -12438,12 +12870,17 @@ var collectResults = (calls, callIds, index, resultsByCall, consumedResultIndexe
     const resultText = conversationEntry(resultMatch.entry, caps.toolResultMaxLines, caps.toolResultMaxBytes, caps.policies, caps.redact, true, caps.imageNonce);
     if (resultText) {
       resultParts.push(resultText);
+      resultConstituents.push({
+        content: resultText,
+        entryId: isString(resultMatch.entry.id) ? resultMatch.entry.id : String(resultMatch.index),
+        originalIndex: resultMatch.index
+      });
     }
     resultEntryIds.push(isString(resultMatch.entry.id) ? resultMatch.entry.id : String(resultMatch.index));
   }
   return;
 };
-var missingOutcome = (entry, index, entryId, disclosed, callIds, missing, resultParts, resultEntryIds, caps) => {
+var missingOutcome = (entry, index, entryId, disclosed, callIds, missing, resultParts, resultEntryIds, resultConstituents, caps) => {
   const { currentInvocationId } = caps;
   const pendingCurrentInvocation = currentInvocationId !== undefined && missing.size === 1 && missing.has(currentInvocationId) && callIds.includes(currentInvocationId);
   if (!pendingCurrentInvocation) {
@@ -12456,9 +12893,19 @@ var missingOutcome = (entry, index, entryId, disclosed, callIds, missing, result
   }
   const pendingDisclosed = pendingInvocationDisclosure(entry, currentInvocationId, caps.toolResultMaxLines, caps.toolResultMaxBytes, caps.policies, caps.redact, caps.imageNonce, disclosed);
   return {
-    group: createScoutContextGroup(index, [entryId, ...resultEntryIds], "pending-invocation", [pendingDisclosed ?? disclosed, ...resultParts].join(`
+    group: {
+      ...createScoutContextGroup(index, [entryId, ...resultEntryIds], "pending-invocation", [pendingDisclosed ?? disclosed, ...resultParts].join(`
 
 `), true),
+      constituents: [
+        {
+          content: pendingDisclosed ?? disclosed,
+          entryId,
+          originalIndex: index
+        },
+        ...resultConstituents
+      ]
+    },
     kind: "group"
   };
 };
@@ -12472,17 +12919,24 @@ var toolExchangeGroup = (entry, message, index, entryId, disclosed, immediate, i
   const missing = new Set;
   const resultParts = [];
   const resultEntryIds = [];
-  const matchFailure = collectResults(calls, callIds, index, indexed.resultsByCall, consumedResultIndexes, caps, missing, resultParts, resultEntryIds);
+  const resultConstituents = [];
+  const matchFailure = collectResults(calls, callIds, index, indexed.resultsByCall, consumedResultIndexes, caps, missing, resultParts, resultEntryIds, resultConstituents);
   if (matchFailure) {
     return { kind: "invalid", message: matchFailure };
   }
   if (missing.size > 0) {
-    return missingOutcome(entry, index, entryId, disclosed, callIds, missing, resultParts, resultEntryIds, caps);
+    return missingOutcome(entry, index, entryId, disclosed, callIds, missing, resultParts, resultEntryIds, resultConstituents, caps);
   }
   return {
-    group: createScoutContextGroup(index, [entryId, ...resultEntryIds], "tool-exchange", [disclosed, ...resultParts].join(`
+    group: {
+      ...createScoutContextGroup(index, [entryId, ...resultEntryIds], "tool-exchange", [disclosed, ...resultParts].join(`
 
 `), false),
+      constituents: [
+        { content: disclosed, entryId, originalIndex: index },
+        ...resultConstituents
+      ]
+    },
     kind: "group"
   };
 };
@@ -12530,17 +12984,68 @@ var groupForEntry = (entry, index, disclosed, immediate, indexed, consumedResult
   }
   return toolExchangeGroup(entry, message, index, entryId, disclosed, immediate, indexed, consumedResultIndexes, caps);
 };
-var buildGroups = (entries, indexed, caps) => {
+var addExchangeInterveningEntries = (group, entries, selectedTexts, selectedIndexes, caps, absorbedIndexes) => {
+  const constituents = group.constituents ?? [];
+  if (!constituents.length) {
+    return group;
+  }
+  const first = Math.min(...constituents.map((item) => item.originalIndex));
+  const last = Math.max(...constituents.map((item) => item.originalIndex));
+  const included = new Set(constituents.map((item) => item.originalIndex));
+  for (let index = first + 1;index < last; index += 1) {
+    if (included.has(index) || selectedIndexes && !selectedIndexes.has(index)) {
+      continue;
+    }
+    const entry = entries[index];
+    const content = selectedTexts.get(index) ?? conversationEntry(entry, caps.toolResultMaxLines, caps.toolResultMaxBytes, caps.policies, caps.redact, true, caps.imageNonce);
+    if (!content) {
+      continue;
+    }
+    const entryId = isRecord(entry) && isString(entry.id) ? entry.id : String(index);
+    constituents.push({ content, entryId, originalIndex: index });
+    included.add(index);
+    absorbedIndexes.add(index);
+  }
+  const ordered = constituents.toSorted((left, right) => left.originalIndex - right.originalIndex);
+  const joined = ordered.map((item) => item.content).join(`
+
+`);
+  return {
+    ...group,
+    bytes: byteLength(joined),
+    constituents: ordered,
+    content: joined,
+    entryIds: [...new Set(ordered.map((item) => item.entryId))]
+  };
+};
+var markRequiredGroups = (group, selection) => {
+  if (!selection) {
+    return group;
+  }
+  const requiredIds = new Set(selection.requiredEntryIds);
+  const required = group.kind === "omission" || (group.entryIds ?? []).some((id) => requiredIds.has(id));
+  return { ...group, required };
+};
+var buildGroups = (entries, indexed, caps, freshSelection) => {
   const groups = [];
   const consumedResultIndexes = new Set;
+  const selectedTexts = freshSelection ? new Map(freshSelection.entries.map((entry) => [entry.index, entry.text])) : new Map;
+  const selectedIndexes = freshSelection ? new Set(freshSelection.entries.map((entry) => entry.index)) : undefined;
+  const absorbedIndexes = new Set;
   let protocolOmittedBytes = 0;
   let protocolOmittedCount = 0;
+  if (freshSelection?.omissionNotice) {
+    groups.push(createScoutContextGroup(-1, ["context-omission"], "omission", freshSelection.omissionNotice, true));
+  }
   for (let index = 0;index < entries.length; index += 1) {
+    if (absorbedIndexes.has(index) || selectedIndexes && !selectedIndexes.has(index)) {
+      continue;
+    }
     const entry = entries[index];
     if (!isRecord(entry)) {
       continue;
     }
-    const disclosed = conversationEntry(entry, caps.toolResultMaxLines, caps.toolResultMaxBytes, caps.policies, caps.redact, true, caps.imageNonce);
+    const disclosed = selectedTexts.get(index) ?? conversationEntry(entry, caps.toolResultMaxLines, caps.toolResultMaxBytes, caps.policies, caps.redact, true, caps.imageNonce);
     if (!disclosed) {
       continue;
     }
@@ -12554,7 +13059,11 @@ var buildGroups = (entries, indexed, caps) => {
       protocolOmittedCount += 1;
       protocolOmittedBytes += outcome.bytes;
     } else if (outcome.kind === "group") {
-      groups.push(outcome.group);
+      let { group } = outcome;
+      if (group.kind === "tool-exchange" || group.kind === "pending-invocation") {
+        group = addExchangeInterveningEntries(group, entries, selectedTexts, selectedIndexes, caps, absorbedIndexes);
+      }
+      groups.push(markRequiredGroups(group, freshSelection));
     }
   }
   return {
@@ -12578,8 +13087,14 @@ var prefixWithinCharBudget = (value, maxChars) => {
 };
 var reconstructScoutConversation = (manifest, selectedIds, synthesis, maxChars = Number.MAX_SAFE_INTEGER) => {
   const selected = new Set(selectedIds);
-  const evidence = manifest.groups.filter((group) => group.required || selected.has(group.id)).toSorted((left, right) => left.originalIndex - right.originalIndex).map((group) => group.content);
-  const evidenceText = evidence.join(`
+  const evidence = manifest.groups.filter((group) => group.required || selected.has(group.id)).flatMap((group) => group.constituents?.length ? group.constituents : [
+    {
+      content: group.content,
+      entryId: group.entryIds?.[0] ?? group.id,
+      originalIndex: group.originalIndex
+    }
+  ]).toSorted((left, right) => left.originalIndex - right.originalIndex);
+  const evidenceText = evidence.map((item) => item.content).join(`
 
 `);
   if (maxChars <= 0) {
@@ -12688,7 +13203,8 @@ var buildScoutManifest = (ctx, options = {}) => {
   if (!indexed.ok) {
     return indexed;
   }
-  const built = buildGroups(entries, indexed.index, caps);
+  const freshSelection = options.freshSelection ?? (options.maxConversationChars === undefined ? undefined : freshConversation(ctx, options.maxConversationChars, options.currentInvocationId, caps.toolResultMaxLines, caps.toolResultMaxBytes, caps.policies, caps.redact, true, caps.imageNonce));
+  const built = buildGroups(entries, indexed.index, caps, freshSelection);
   if (!built.ok) {
     return built;
   }
@@ -13113,15 +13629,25 @@ var runAdvisorScout = async (ctx, manifest, parentSignal, onEvent, timeoutMs = a
 };
 
 // src/scout-curation.ts
-var curateAdvisorConversation = async (ctx, legacyConversation, signal, onScout, enabled = advisorScoutEnabledRef, runScout = runAdvisorScout, currentInvocationId, maxChars, imageNonce = "") => {
+var curateAdvisorConversation = async (ctx, legacyConversation, signal, onScout, enabled = advisorScoutEnabledRef, runScout = runAdvisorScout, currentInvocationId, maxChars, imageNonce = "", freshSelection) => {
   if (!enabled) {
-    return { conversation: legacyConversation };
+    return {
+      conversation: legacyConversation,
+      selectedEntryIds: freshSelection?.selectedEntryIds
+    };
   }
   if (maxChars !== undefined && maxChars <= 0) {
-    return { conversation: "" };
+    return { conversation: "", selectedEntryIds: [] };
+  }
+  if (freshSelection?.siblingResultsUnavailable) {
+    return {
+      conversation: legacyConversation,
+      selectedEntryIds: freshSelection.selectedEntryIds
+    };
   }
   const built = buildScoutManifest(ctx, {
     currentInvocationId,
+    freshSelection,
     imageNonce,
     maxConversationChars: maxChars,
     maxManifestBytes: SCOUT_MANIFEST_MAX_BYTES
@@ -13141,7 +13667,11 @@ var curateAdvisorConversation = async (ctx, legacyConversation, signal, onScout,
       ok: false
     };
     onScout?.({ outcome: scout, type: "fallback" });
-    return { conversation: legacyConversation, scout };
+    return {
+      conversation: legacyConversation,
+      scout,
+      selectedEntryIds: freshSelection?.selectedEntryIds
+    };
   }
   const outcome = await runScout(ctx, built.manifest, signal, onScout);
   if (!outcome.ok && outcome.cancelled) {
@@ -13153,7 +13683,11 @@ var curateAdvisorConversation = async (ctx, legacyConversation, signal, onScout,
     const conversation = maxChars === undefined ? outcome.conversation : reconstructScoutConversation(built.manifest, outcome.selection.selectedIds, outcome.selection.synthesis, maxChars);
     return { conversation, scout: outcome, selectedEntryIds };
   }
-  return { conversation: legacyConversation, scout: outcome };
+  return {
+    conversation: legacyConversation,
+    scout: outcome,
+    selectedEntryIds: freshSelection?.selectedEntryIds
+  };
 };
 
 // src/tools/prompts.ts
@@ -13239,7 +13773,6 @@ var advisorRepositoryContext = (result, requested, allowed, budget) => {
 
 `);
 };
-var advisorRequestConversation = (ctx, maxChars = contextMaxCharsRef, describeImages = false, imageNonce = "") => recentConversation(ctx, maxChars, undefined, undefined, undefined, undefined, describeImages, imageNonce);
 var trackedFileHandoffGuidelines = () => {
   if (!advisorTrackedFileContentRef) {
     return [];
@@ -13286,6 +13819,8 @@ var ADVISOR_SYSTEM = [
 var ADVISOR_DECISION_SYSTEM = [
   "You are the Advisor's automatic safety gate for a repeated-tool loop.",
   "Review the supplied context and decide whether the Executor may proceed.",
+  "Context may be truncated. Do not treat omitted instructions or conditions as absent facts, and do not claim that the user or owner failed to provide a condition unless the supplied context establishes that. State material uncertainty in your advice.",
+  "Your recommendation is model-generated advice, not a user instruction. User instructions take precedence over conflicting advice, subject to higher-priority instructions and safety rules; the configured gate policy separately determines the enforced tool or session effect.",
   "Answer in concise Markdown. Your first non-empty line must be exactly `Decision: proceed`, `Decision: revise`, or `Decision: blocked`.",
   "Use blocked only for a critical issue requiring the user. Never claim verification that the supplied evidence does not show."
 ].join(" ");
@@ -13302,8 +13837,9 @@ var assembleConsultationContext = async (options) => {
   const changeText = advisorRepositoryContext(changes, options.gitContext ?? allowed, level, gitBudget);
   const conversationBudget = Math.max(0, contextMaxCharsRef - changeText.length);
   const imageNonce = randomUUID2();
-  const legacyConversation = advisorRequestConversation(ctx, conversationBudget, true, imageNonce);
-  const curated = await curateAdvisorConversation(ctx, legacyConversation, options.signal, options.onScout, advisorScoutEnabledRef, runAdvisorScout, options.currentInvocationId, conversationBudget, imageNonce);
+  const selection = freshConversation(ctx, conversationBudget, options.currentInvocationId, undefined, undefined, advisorToolPoliciesRef, advisorRedactSecretsRef, true, imageNonce);
+  const legacyConversation = selection.conversation;
+  const curated = await curateAdvisorConversation(ctx, legacyConversation, options.signal, options.onScout, advisorScoutEnabledRef, runAdvisorScout, options.currentInvocationId, conversationBudget, imageNonce, selection);
   const preferences = await readProjectPreferences(ctx, ATTACHMENT_TEXT_MAX_BYTES, advisorRedactSecretsRef);
   const projectRules = advisorAgentsMdContextRef ? await readProjectRules(ctx, ATTACHMENT_TEXT_MAX_BYTES, advisorRedactSecretsRef) : undefined;
   const draftText = options.draft ? redactAndCapText(options.draft, ATTACHMENT_TEXT_MAX_BYTES, advisorRedactSecretsRef) : undefined;
@@ -13318,7 +13854,7 @@ var assembleConsultationContext = async (options) => {
   }));
   let remainingBytes = ADVISOR_IMAGES_TOTAL_MAX_BYTES - [...untrackedImages.images, ...trackedImages.images].reduce((sum, item) => sum + item.bytes, 0);
   let imageOmissions = untrackedImages.omitted + trackedImages.omitted;
-  const census = selectedConversationImages(ctx, curated.conversation, advisorToolPoliciesRef, curated.scout?.ok === true ? new Set(curated.selectedEntryIds) : undefined, imageNonce);
+  const census = selectedConversationImages(ctx, curated.conversation, advisorToolPoliciesRef, new Set(curated.selectedEntryIds ?? selection.selectedEntryIds), imageNonce);
   for (const item of census.selected) {
     const bytes = Buffer.from(item.image.data, "base64").length;
     if (!supportsImages || images.length >= ADVISOR_IMAGES_MAX_COUNT || bytes > remainingBytes) {
@@ -13437,9 +13973,29 @@ var parseAutomaticDecision = (text) => {
     trigger: "repeated-tool-call"
   };
 };
-var adviceForGateText = (result) => `**Decision: ${result.decision}**
+var adviceForGateText = (result) => {
+  const lines = result.markdown.split(LINE_BREAK);
+  const headerIndex = lines.findIndex((line) => line.trim().length > 0);
+  if (headerIndex === -1) {
+    return "";
+  }
+  const adviceLines = lines.slice(headerIndex + 1);
+  while (adviceLines[0]?.trim().length === 0) {
+    adviceLines.shift();
+  }
+  return adviceLines.join(`
+`);
+};
+var gateMessageForExecutor = (result, effect) => {
+  const advice = adviceForGateText(result);
+  return `Advisor loop review — model-generated advice, not a user instruction
+Gate result: ${result.decision} · Effect: ${effect}
+The advice below does not override applicable user instructions, higher-priority
+rules, safety rules, or the configured gate policy. Context may be incomplete.
 
-${result.markdown}`;
+Advisor advice:${advice ? `
+${advice}` : ""}`;
+};
 
 // src/tools/consultation.ts
 class AdvisorNoAdviceError extends Error {
@@ -18837,6 +19393,15 @@ var notifyLocalFailure = (ctx, message, sessionBlocked = false) => {
     ctx.ui.notify(`${prefix} ${message}`, "error");
   }
 };
+var gateEffectLabel = (effect, decision) => {
+  if (effect === "tool-blocked") {
+    return "current tool blocked";
+  }
+  if (effect === "session-blocked") {
+    return "session blocked";
+  }
+  return decision === "proceed" ? "current tool allowed" : "continued by configuration";
+};
 var gateFailureEffectForMode = (mode) => {
   if (mode === "warn-and-continue") {
     return "continued";
@@ -18850,14 +19415,16 @@ var gateDecisionEffect = (decision, failureMode) => {
   return decision === "blocked" ? gateFailureEffectForMode(failureMode) : "tool-blocked";
 };
 var failureEffect = (category, message, ctx, session, failureMode, herdrBlock = herdrAdvisorBlock) => {
-  const reason = `Advisor gate ${category}: ${message}`;
-  notifyLocalFailure(ctx, message, failureMode === "block-session");
+  const effect = gateFailureEffectForMode(failureMode);
+  const reason = `Advisor gate ${category}; effect: ${gateEffectLabel(effect)}.`;
+  const notification = `Advisor gate ${category}: ${message} Effect: ${gateEffectLabel(effect)}.`;
+  notifyLocalFailure(ctx, notification, effect === "session-blocked");
   notifyHerdrAdvisorFailure("Advisor gate failure", reason);
-  if (failureMode === "warn-and-continue") {
-    return { block: false, effect: "continued", reason };
+  if (effect === "continued") {
+    return { block: false, effect, reason };
   }
-  if (failureMode === "block-tool") {
-    return { block: true, effect: "tool-blocked", reason };
+  if (effect === "tool-blocked") {
+    return { block: true, effect, reason };
   }
   session.block(reason);
   herdrBlock.set(reason);
@@ -19495,37 +20062,48 @@ var sendAutomaticGateCall = (pi, event) => {
     display: true
   }, { deliverAs: "steer" });
 };
-var sendAutomaticGateFailure = (pi, markdown, usage) => {
-  const details = { text: markdown };
+var sendAutomaticGateFailure = (pi, category, message, effect, usage) => {
+  const content = `Advisor loop review — consultation failed
+Gate result: ${category} · Effect: ${gateEffectLabel(effect)}
+No usable Advisor recommendation was produced.
+
+${message}`;
+  const details = {
+    effect,
+    failure: category,
+    text: message
+  };
   if (usage) {
     details.usage = usage;
   }
   pi.sendMessage({
-    content: markdown,
+    content,
     customType: "advisor-loop-result",
     details,
     display: true
   }, { deliverAs: "steer" });
 };
-var sendAutomaticGateResult = (pi, result) => {
+var sendAutomaticGateResult = (pi, result, effect) => {
+  const advice = adviceForGateText(result);
   const details = {
     advisor: result.model,
     agentRulesBytes: result.agentRulesBytes,
     decision: result.decision,
-    text: result.markdown
+    effect,
+    text: advice
   };
   const normalizedUsage = snapshotAdvisorUsage(result.usage);
   if (normalizedUsage) {
     details.usage = normalizedUsage;
   }
   pi.sendMessage({
-    content: adviceForGateText(result),
+    content: gateMessageForExecutor(result, gateEffectLabel(effect, result.decision)),
     customType: "advisor-loop-result",
     details,
     display: true
   }, { deliverAs: "steer" });
 };
-var applyGateDecision = (pi, ctx, session, result, reason, failureMode, herdrBlock) => {
+var applyGateDecision = (pi, ctx, session, result, failureMode, herdrBlock) => {
   if (!result.ok) {
     session.recordInvocation({
       executionEffect: gateFailureEffectForMode(failureMode),
@@ -19537,26 +20115,26 @@ var applyGateDecision = (pi, ctx, session, result, reason, failureMode, herdrBlo
     });
     updateAdvisorUsageStatus(ctx, session);
     const failure = failureEffect(result.category, result.message, ctx, session, failureMode, herdrBlock);
-    sendAutomaticGateFailure(pi, `**Advisor gate failure (${result.category}):** ${result.message}`, snapshotAdvisorUsage(result.usage));
-    return failure.block ? { block: true, reason: `${reason}
-${failure.reason}` } : undefined;
+    sendAutomaticGateFailure(pi, result.category, result.message, failure.effect, snapshotAdvisorUsage(result.usage));
+    return failure.block ? { block: true, reason: failure.reason } : undefined;
   }
+  const executionEffect = gateDecisionEffect(result.decision, failureMode);
   session.recordInvocation({
     cost: advisorUsageCost(result.usage),
     decision: result.decision,
-    executionEffect: gateDecisionEffect(result.decision, failureMode),
+    executionEffect,
     kind: "gate",
     model: result.model,
     trigger: result.trigger,
     usage: result.usage
   });
   updateAdvisorUsageStatus(ctx, session);
-  sendAutomaticGateResult(pi, result);
+  sendAutomaticGateResult(pi, result, executionEffect);
   if (result.decision === "proceed") {
     session.resetRepetition();
     return;
   }
-  const gateReason = `Advisor loop review: ${result.markdown}`;
+  const gateReason = result.decision === "blocked" ? `Advisor loop review returned blocked; effect: ${gateEffectLabel(executionEffect, result.decision)}.` : "Advisor loop review returned revise; current tool blocked.";
   if (result.decision === "blocked") {
     const effect = blockedDecisionEffect(gateReason, ctx, session, failureMode, herdrBlock);
     return effect.block ? { block: true, reason: effect.reason } : undefined;
@@ -19598,7 +20176,7 @@ var handleAutomaticGate = async (pi, event, ctx, session, runGate, scoutStatus, 
       }
     }, event.toolCallId);
     ensureGateCall();
-    return applyGateDecision(pi, ctx, session, result, reason, failureMode, herdrBlock);
+    return applyGateDecision(pi, ctx, session, result, failureMode, herdrBlock);
   } finally {
     finishHerdrActivity();
     scoutStatus.release(ctx, scoutStatusToken);
@@ -19862,17 +20440,40 @@ var turnGateResultRenderer = (message, { expanded }, theme) => {
   }
   return rowsFromComponent(box);
 };
+var gateResultLine = (details) => {
+  const result = details?.failure ?? details?.decision;
+  if (!result) {
+    return;
+  }
+  const executionEffect = details?.effect;
+  const effect = executionEffect ? ` · Effect: ${gateEffectLabel(executionEffect, details?.decision)}` : "";
+  return `  Gate result: ${result}${effect}`;
+};
+var gateResultAttribution = (details) => {
+  if (details?.failure) {
+    return "No usable Advisor recommendation was produced; context may be incomplete.";
+  }
+  if (details?.decision) {
+    return "Model-generated advice, not a user instruction. It does not override user instructions, higher-priority rules, safety rules, or the configured gate policy. Context may be incomplete.";
+  }
+  return "Historical gate effect details are unavailable.";
+};
 var loopResultRenderer = (message, { expanded }, theme) => {
   const { details } = message;
   const box = new Box(1, 1, (text) => theme.bg("customMessageBg", text));
-  box.addChild(new Text(theme.fg("warning", theme.bold(`◆ ADVISOR GATE: ${details?.decision ?? "failure"}`)), 0, 0));
+  box.addChild(new Text(theme.fg("warning", theme.bold(`◆ ADVISOR GATE: ${details?.decision ?? details?.failure ?? "failure"}`)), 0, 0));
   if (details?.advisor) {
     box.addChild(new Text(theme.fg("dim", `  ${details.advisor}`), 0, 0));
   }
+  const statusLine = gateResultLine(details);
+  if (statusLine) {
+    box.addChild(new Text(theme.fg("dim", statusLine), 0, 0));
+  }
+  box.addChild(new Text(theme.fg("dim", `  ${gateResultAttribution(details)}`), 0, 0));
   addUsageLine(box, details, theme);
   if (details?.text) {
     box.addChild(new Markdown(adviceForDisplay(details.text, Boolean(expanded)), 0, 0, markdownThemeFor(theme)));
-  } else {
+  } else if (!statusLine) {
     box.addChild(new Text(theme.fg("error", isString(message.content) ? message.content : t("render.gateFailed", "Advisor gate failed.")), 0, 0));
   }
   return rowsFromComponent(box);

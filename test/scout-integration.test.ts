@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { freshConversation } from "../src/fresh-conversation.ts";
 import type { ScoutManifest } from "../src/scout-context.ts";
 import { curateAdvisorConversation } from "../src/tools.ts";
 import { asExtensionContext } from "./helpers/extension-context.ts";
@@ -162,6 +163,162 @@ describe("Scout Advisor-context integration", () => {
       "untrusted, non-authoritative inference"
     );
     expect(result.conversation).not.toContain("legacy");
+  });
+
+  test("Scout failure falls back to the exact filtered fresh selection", async () => {
+    const pendingEntries = [
+      {
+        id: "u1",
+        message: { content: "review this", role: "user" },
+        type: "message",
+      },
+      {
+        id: "a1",
+        message: {
+          content: [
+            {
+              arguments: {
+                draft: "private draft",
+                includeTrackedFiles: ["private.ts"],
+                question: "Review this implementation",
+              },
+              id: "advisor-one",
+              name: "ask_advisor",
+              type: "toolCall",
+            },
+          ],
+          role: "assistant",
+        },
+        type: "message",
+      },
+    ];
+
+    const pendingContext = asExtensionContext({
+      sessionManager: { buildContextEntries: () => pendingEntries },
+    });
+
+    const selection = freshConversation(
+      pendingContext,
+      1000,
+      "advisor-one",
+      1000,
+      10_000,
+      {},
+      false
+    );
+
+    const result = await curateAdvisorConversation(
+      pendingContext,
+      selection.conversation,
+      undefined,
+      undefined,
+      true,
+      async () => ({
+        category: "timeout",
+        message: "Scout timed out.",
+        metrics: {
+          availableCount: 1,
+          inputBytes: 10,
+          latencyMs: 1,
+          omittedBeforeScout: 0,
+          selectedCount: 0,
+        },
+        model: "provider/executor",
+        ok: false,
+      }),
+      "advisor-one",
+      1000,
+      "",
+      selection
+    );
+
+    expect(result.conversation).toBe(selection.conversation);
+    expect(result.selectedEntryIds).toEqual(selection.selectedEntryIds);
+    expect(result.conversation).toContain(
+      '"question":"Review this implementation"'
+    );
+    expect(result.conversation).not.toContain("private draft");
+    expect(result.conversation).not.toContain("private.ts");
+  });
+
+  test("multiple pending calls skip Scout and preserve deterministic filtered context", async () => {
+    const pendingEntries = [
+      {
+        id: "u1",
+        message: { content: "review this", role: "user" },
+        type: "message",
+      },
+      {
+        id: "a1",
+        message: {
+          content: [
+            {
+              arguments: {
+                draft: "private draft one",
+                includeTrackedFiles: ["private.ts"],
+                question: "First question",
+              },
+              id: "advisor-one",
+              name: "ask_advisor",
+              type: "toolCall",
+            },
+            {
+              arguments: {
+                draft: "private draft two",
+                includeUntracked: ["scratch.txt"],
+                question: "Second question",
+              },
+              id: "advisor-two",
+              name: "ask_advisor",
+              type: "toolCall",
+            },
+          ],
+          role: "assistant",
+        },
+        type: "message",
+      },
+    ];
+
+    const pendingContext = asExtensionContext({
+      sessionManager: { buildContextEntries: () => pendingEntries },
+    });
+
+    const selection = freshConversation(
+      pendingContext,
+      1000,
+      "advisor-one",
+      1000,
+      10_000,
+      {},
+      false
+    );
+
+    let scoutCalls = 0;
+
+    const result = await curateAdvisorConversation(
+      pendingContext,
+      selection.conversation,
+      undefined,
+      undefined,
+      true,
+      async () => {
+        scoutCalls += 1;
+        throw new Error("Scout should be skipped");
+      },
+      "advisor-one",
+      1000,
+      "",
+      selection
+    );
+
+    expect(scoutCalls).toBe(0);
+    expect(result.conversation).toBe(selection.conversation);
+    expect(result.conversation).toContain("multiple pending calls");
+    expect(result.conversation).toContain('"question":"First question"');
+    expect(result.conversation).toContain('"question":"Second question"');
+    expect(result.conversation).not.toContain("private draft");
+    expect(result.conversation).not.toContain("private.ts");
+    expect(result.conversation).not.toContain("scratch.txt");
   });
 
   test("upstream cancellation stops the operation instead of falling back", async () => {

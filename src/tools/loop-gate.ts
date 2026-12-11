@@ -25,14 +25,20 @@ import {
   blockedDecisionEffect,
   failureEffect,
   gateDecisionEffect,
+  gateEffectLabel,
   gateFailureEffectForMode,
   updateAdvisorUsageStatus,
 } from "./gate-policy.ts";
-import { adviceForGateText } from "./gate-protocol.ts";
+import type { GateExecutionEffect } from "./gate-policy.ts";
+import { adviceForGateText, gateMessageForExecutor } from "./gate-protocol.ts";
 import { advisorModelIsAllowed } from "./model-access.ts";
 import { appendScoutLifecycleEntry } from "./scout-status.ts";
 import type { ScoutStatusManager } from "./scout-status.ts";
-import type { AdvisorGateResult, ScoutToolDetails } from "./types.ts";
+import type {
+  AdvisorGateResult,
+  GateFailureCategory,
+  ScoutToolDetails,
+} from "./types.ts";
 
 const sendAutomaticGateCall = (pi: ExtensionAPI, event: ToolCallEvent) => {
   pi.sendMessage(
@@ -52,16 +58,26 @@ interface LoopResultDetails {
   advisor?: string;
   agentRulesBytes?: number;
   decision?: GateDecision;
+  effect?: GateExecutionEffect;
+  failure?: GateFailureCategory;
   text: string;
   usage?: AdvisorUsageSnapshot;
 }
 
 const sendAutomaticGateFailure = (
   pi: ExtensionAPI,
-  markdown: string,
+  category: GateFailureCategory,
+  message: string,
+  effect: GateExecutionEffect,
   usage?: AdvisorUsageSnapshot
 ) => {
-  const details: LoopResultDetails = { text: markdown };
+  const content = `Advisor loop review — consultation failed\nGate result: ${category} · Effect: ${gateEffectLabel(effect)}\nNo usable Advisor recommendation was produced.\n\n${message}`;
+
+  const details: LoopResultDetails = {
+    effect,
+    failure: category,
+    text: message,
+  };
 
   if (usage) {
     details.usage = usage;
@@ -69,7 +85,7 @@ const sendAutomaticGateFailure = (
 
   pi.sendMessage(
     {
-      content: markdown,
+      content,
       customType: "advisor-loop-result",
       details,
       display: true,
@@ -80,13 +96,17 @@ const sendAutomaticGateFailure = (
 
 const sendAutomaticGateResult = (
   pi: ExtensionAPI,
-  result: AdvisorGateResult
+  result: AdvisorGateResult,
+  effect: GateExecutionEffect
 ) => {
+  const advice = adviceForGateText(result);
+
   const details: LoopResultDetails = {
     advisor: result.model,
     agentRulesBytes: result.agentRulesBytes,
     decision: result.decision,
-    text: result.markdown,
+    effect,
+    text: advice,
   };
 
   const normalizedUsage = snapshotAdvisorUsage(result.usage);
@@ -97,7 +117,10 @@ const sendAutomaticGateResult = (
 
   pi.sendMessage(
     {
-      content: adviceForGateText(result),
+      content: gateMessageForExecutor(
+        result,
+        gateEffectLabel(effect, result.decision)
+      ),
       customType: "advisor-loop-result",
       details,
       display: true,
@@ -113,7 +136,6 @@ const applyGateDecision = (
   ctx: ExtensionContext,
   session: AdvisorSessionState,
   result: Awaited<ReturnType<typeof runAdvisorGate>>,
-  reason: string,
   failureMode: GateFailureMode,
   herdrBlock: HerdrAdvisorBlock
 ): ToolCallEventResult | undefined => {
@@ -139,26 +161,28 @@ const applyGateDecision = (
 
     sendAutomaticGateFailure(
       pi,
-      `**Advisor gate failure (${result.category}):** ${result.message}`,
+      result.category,
+      result.message,
+      failure.effect,
       snapshotAdvisorUsage(result.usage)
     );
 
-    return failure.block
-      ? { block: true, reason: `${reason}\n${failure.reason}` }
-      : undefined;
+    return failure.block ? { block: true, reason: failure.reason } : undefined;
   }
+
+  const executionEffect = gateDecisionEffect(result.decision, failureMode);
 
   session.recordInvocation({
     cost: advisorUsageCost(result.usage),
     decision: result.decision,
-    executionEffect: gateDecisionEffect(result.decision, failureMode),
+    executionEffect,
     kind: "gate",
     model: result.model,
     trigger: result.trigger,
     usage: result.usage,
   });
   updateAdvisorUsageStatus(ctx, session);
-  sendAutomaticGateResult(pi, result);
+  sendAutomaticGateResult(pi, result, executionEffect);
 
   if (result.decision === "proceed") {
     session.resetRepetition();
@@ -166,7 +190,10 @@ const applyGateDecision = (
     return;
   }
 
-  const gateReason = `Advisor loop review: ${result.markdown}`;
+  const gateReason =
+    result.decision === "blocked"
+      ? `Advisor loop review returned blocked; effect: ${gateEffectLabel(executionEffect, result.decision)}.`
+      : "Advisor loop review returned revise; current tool blocked.";
 
   if (result.decision === "blocked") {
     const effect = blockedDecisionEffect(
@@ -262,15 +289,7 @@ export const handleAutomaticGate = async (
 
     ensureGateCall();
 
-    return applyGateDecision(
-      pi,
-      ctx,
-      session,
-      result,
-      reason,
-      failureMode,
-      herdrBlock
-    );
+    return applyGateDecision(pi, ctx, session, result, failureMode, herdrBlock);
   } finally {
     finishHerdrActivity();
     scoutStatus.release(ctx, scoutStatusToken);

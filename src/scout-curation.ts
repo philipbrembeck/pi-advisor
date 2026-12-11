@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { effectiveExecutorRef } from "./child-session.ts";
 import { advisorScoutEnabledRef } from "./config/state.ts";
+import type { FreshConversationSelection } from "./fresh-conversation.ts";
 import {
   buildScoutManifest,
   reconstructScoutConversation,
@@ -22,22 +23,34 @@ export const curateAdvisorConversation = async (
   runScout: typeof runAdvisorScout = runAdvisorScout,
   currentInvocationId?: string,
   maxChars?: number,
-  imageNonce = ""
+  imageNonce = "",
+  freshSelection?: FreshConversationSelection
 ): Promise<{
   conversation: string;
   scout?: Exclude<ScoutOutcome, { cancelled: true }>;
   selectedEntryIds?: string[];
 }> => {
   if (!enabled) {
-    return { conversation: legacyConversation };
+    return {
+      conversation: legacyConversation,
+      selectedEntryIds: freshSelection?.selectedEntryIds,
+    };
   }
 
   if (maxChars !== undefined && maxChars <= 0) {
-    return { conversation: "" };
+    return { conversation: "", selectedEntryIds: [] };
+  }
+
+  if (freshSelection?.siblingResultsUnavailable) {
+    return {
+      conversation: legacyConversation,
+      selectedEntryIds: freshSelection.selectedEntryIds,
+    };
   }
 
   const built = buildScoutManifest(ctx, {
     currentInvocationId,
+    freshSelection,
     imageNonce,
     maxConversationChars: maxChars,
     maxManifestBytes: SCOUT_MANIFEST_MAX_BYTES,
@@ -60,7 +73,11 @@ export const curateAdvisorConversation = async (
 
     onScout?.({ outcome: scout, type: "fallback" });
 
-    return { conversation: legacyConversation, scout };
+    return {
+      conversation: legacyConversation,
+      scout,
+      selectedEntryIds: freshSelection?.selectedEntryIds,
+    };
   }
 
   const outcome = await runScout(ctx, built.manifest, signal, onScout);
@@ -91,5 +108,9 @@ export const curateAdvisorConversation = async (
     return { conversation, scout: outcome, selectedEntryIds };
   }
 
-  return { conversation: legacyConversation, scout: outcome };
+  return {
+    conversation: legacyConversation,
+    scout: outcome,
+    selectedEntryIds: freshSelection?.selectedEntryIds,
+  };
 };
