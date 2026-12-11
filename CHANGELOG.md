@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+## 0.18.2 - 2026-12-11
+
 ### Security
 
 - Updated the repository's `cross-spawn` override to 7.1.1 to address GHSA-w3gc-668g-rf8f in the dependency graph. This does not update separately installed Pi hosts.
