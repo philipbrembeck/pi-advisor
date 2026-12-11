@@ -3047,7 +3047,7 @@ function fuzzyMatch(query, text) {
   }
   return { matches: true, score: swappedMatch.score + 5 };
 }
-function fuzzyFilter(items, query, getText) {
+function fuzzyFilter(items, query, getText, getPenalty) {
   if (!query.trim()) {
     return items;
   }
@@ -3070,6 +3070,8 @@ function fuzzyFilter(items, query, getText) {
       }
     }
     if (allMatch) {
+      if (getPenalty)
+        totalScore += getPenalty(item);
       results.push({ item, totalScore });
     }
   }
@@ -3377,9 +3379,9 @@ function visibleWidth(str) {
   if (str.length === 0) {
     return 0;
   }
-  const asciiWidth = asciiVisibleWidth(str);
-  if (asciiWidth !== -1) {
-    return asciiWidth;
+  const simpleWidth = simpleVisibleWidth(str);
+  if (simpleWidth !== -1) {
+    return simpleWidth;
   }
   const cached = widthCache.get(str);
   if (cached !== undefined) {
@@ -3407,7 +3409,7 @@ function visibleWidth(str) {
     clean = stripped + clean.slice(copyFrom);
   }
   let width = 0;
-  for (const { segment } of graphemeSegmenter.segment(clean)) {
+  for (const segment of graphemesOf(clean)) {
     width += graphemeWidth(segment);
   }
   if (widthCache.size >= WIDTH_CACHE_SIZE) {
@@ -3458,12 +3460,12 @@ function extractAnsiCode(str, pos) {
   const length = ansiCodeLength(str, pos);
   return length > 0 ? { code: str.substring(pos, pos + length), length } : null;
 }
-function asciiVisibleWidth(str) {
+function simpleVisibleWidth(str) {
   let width = 0;
   let i = 0;
   while (i < str.length) {
     const code = str.charCodeAt(i);
-    if (code >= 32 && code <= 126) {
+    if (code >= 32 && code <= 126 || code >= 9472 && code <= 9631) {
       width++;
       i++;
     } else if (code === 9) {
@@ -4857,6 +4859,9 @@ function matchesKey(data, keyId) {
 }
 var KITTY_CSI_U_REGEX = /^\x1b\[(\d+)(?::(\d*))?(?::(\d+))?(?:;(\d+))?(?::(\d+))?u$/;
 var KITTY_PRINTABLE_ALLOWED_MODIFIERS = MODIFIERS.shift | LOCK_MASK;
+function isControlCodepoint(codepoint) {
+  return codepoint < 32 || codepoint === 127 || codepoint >= 128 && codepoint <= 159;
+}
 function decodeKittyPrintable(data) {
   const match = data.match(KITTY_CSI_U_REGEX);
   if (!match)
@@ -4876,7 +4881,7 @@ function decodeKittyPrintable(data) {
     effectiveCodepoint = shiftedKey;
   }
   effectiveCodepoint = normalizeKittyFunctionalCodepoint(effectiveCodepoint);
-  if (!Number.isFinite(effectiveCodepoint) || effectiveCodepoint < 32)
+  if (!Number.isFinite(effectiveCodepoint) || isControlCodepoint(effectiveCodepoint))
     return;
   if (effectiveCodepoint >= KITTY_FUNCTIONAL_PUA_START && effectiveCodepoint <= KITTY_FUNCTIONAL_PUA_END) {
     return;
@@ -4894,7 +4899,7 @@ function decodeModifyOtherKeysPrintable(data) {
   const modifier = parsed.modifier & ~LOCK_MASK;
   if ((modifier & ~MODIFIERS.shift) !== 0)
     return;
-  if (!Number.isFinite(parsed.codepoint) || parsed.codepoint < 32)
+  if (!Number.isFinite(parsed.codepoint) || isControlCodepoint(parsed.codepoint))
     return;
   try {
     return String.fromCodePoint(parsed.codepoint);
@@ -4933,7 +4938,7 @@ function detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink) {
     return { images: null, trueColor: hasTrueColorHint, hyperlinks: tmuxForwardsHyperlink() };
   }
   if (term.startsWith("screen")) {
-    return { images: null, trueColor: hasTrueColorHint, hyperlinks: false };
+    return { images: null, trueColor: term.endsWith("-direct"), hyperlinks: false };
   }
   if (termProgram === "herdr") {
     return { images: "kitty", trueColor: hasTrueColorHint, hyperlinks: true };
@@ -5243,11 +5248,11 @@ var TUI_KEYBINDINGS = {
   "tui.editor.pageUp": { defaultKeys: ["pageUp", "ctrl+pageUp"], description: "Page up" },
   "tui.editor.pageDown": { defaultKeys: ["pageDown", "ctrl+pageDown"], description: "Page down" },
   "tui.editor.deleteCharBackward": {
-    defaultKeys: "backspace",
+    defaultKeys: ["backspace", "shift+backspace"],
     description: "Delete character backward"
   },
   "tui.editor.deleteCharForward": {
-    defaultKeys: ["delete", "ctrl+d"],
+    defaultKeys: ["delete", "shift+delete", "ctrl+d"],
     description: "Delete character forward"
   },
   "tui.editor.deleteWordBackward": {
@@ -6333,11 +6338,11 @@ class Editor {
       this.deleteWordForward();
       return;
     }
-    if (kb.matches(data, "tui.editor.deleteCharBackward") || matchesKey(data, "shift+backspace")) {
+    if (kb.matches(data, "tui.editor.deleteCharBackward")) {
       this.handleBackspace();
       return;
     }
-    if (kb.matches(data, "tui.editor.deleteCharForward") || matchesKey(data, "shift+delete")) {
+    if (kb.matches(data, "tui.editor.deleteCharForward")) {
       this.handleForwardDelete();
       return;
     }
@@ -7482,8 +7487,11 @@ class Input {
     return this.value;
   }
   setValue(value) {
+    this.lastAction = null;
+    if (value !== this.value)
+      this.pushUndo();
     this.value = value;
-    this.cursor = Math.min(this.cursor, value.length);
+    this.cursor = value.length;
   }
   handleInput(data) {
     if (data.includes("\x1B[200~")) {
@@ -7592,9 +7600,9 @@ class Input {
       this.moveWordForwards();
       return;
     }
-    const kittyPrintable = decodeKittyPrintable(data);
-    if (kittyPrintable !== undefined) {
-      this.insertCharacter(kittyPrintable);
+    const printable = decodePrintableKey(data);
+    if (printable !== undefined) {
+      this.insertCharacter(printable);
       return;
     }
     const hasControlChars = [...data].some((ch) => {
@@ -9443,7 +9451,8 @@ var LATEX_MARKDOWN_EXTENSIONS = [
     name: "latexBlock",
     level: "block",
     start(source) {
-      const match = /(?:^|\n) {0,3}(?:\$\$|\\\[)/.exec(source);
+      const blankLine = /\n[ \t]*\n/.exec(source);
+      const match = /(?:^|\n) {0,3}(?:\$\$|\\\[)/.exec(blankLine ? source.slice(0, blankLine.index) : source);
       return match ? match.index + (match[0].startsWith(`
 `) ? 1 : 0) : undefined;
     },
@@ -9510,6 +9519,66 @@ markdownParser.use({
   tokenizer: { emStrong: markedCjkFriendly().tokenizer?.emStrong },
   extensions: [...LATEX_MARKDOWN_EXTENSIONS]
 });
+function lexReusingInline(source, previous) {
+  const lexer = new x(markdownParser.defaults);
+  const tokens = lexer.tokens;
+  lexer.blockTokens(source.replace(/\r\n?/g, `
+`), tokens);
+  const reusable = Object.keys(tokens.links).length === 0 ? new Map : undefined;
+  const queue = lexer.inlineQueue;
+  const inlineStateClear = () => !lexer.state.inLink && !lexer.state.inRawBlock;
+  let next = 0;
+  for (let i = 0;i < tokens.length; i++) {
+    const arrays = new Set;
+    collectTokenArrays(tokens[i], arrays);
+    let end = next;
+    while (end < queue.length && arrays.has(queue[end].tokens))
+      end++;
+    const isLast = i === tokens.length - 1;
+    const clearBefore = inlineStateClear();
+    const cached = reusable && clearBefore && !isLast ? previous?.get(tokens[i].raw) : undefined;
+    if (cached) {
+      tokens[i] = cached;
+    } else {
+      for (let q = next;q < end; q++)
+        lexer.inlineTokens(queue[q].src, queue[q].tokens);
+    }
+    next = end;
+    if (reusable && clearBefore && !isLast && inlineStateClear())
+      reusable.set(tokens[i].raw, tokens[i]);
+  }
+  for (;next < queue.length; next++)
+    lexer.inlineTokens(queue[next].src, queue[next].tokens);
+  return { tokens, reusable };
+}
+function collectTokenArrays(token, into) {
+  const add = (tokens) => {
+    if (!tokens)
+      return;
+    into.add(tokens);
+    for (const child of tokens)
+      collectTokenArrays(child, into);
+  };
+  switch (token.type) {
+    case "list":
+      for (const item of token.items)
+        add(item.tokens);
+      break;
+    case "table":
+      for (const cell of token.header)
+        add(cell.tokens);
+      for (const row of token.rows)
+        for (const cell of row)
+          add(cell.tokens);
+      break;
+    case "blockquote":
+    case "heading":
+    case "paragraph":
+    case "text":
+      add(token.tokens);
+      break;
+  }
+}
 
 class Markdown {
   text;
@@ -9523,6 +9592,7 @@ class Markdown {
   cachedWidth;
   cachedLines;
   cachedTokens;
+  lexedBlocks;
   blocks;
   blockHighlightedCode;
   constructor(text, paddingX, paddingY, theme, defaultTextStyle, options) {
@@ -9565,7 +9635,9 @@ class Markdown {
     const cached = this.cachedTokens?.deref();
     let tokens = cached?.source === normalizedText ? cached.tokens : undefined;
     if (!tokens) {
-      tokens = markdownParser.lexer(normalizedText);
+      const lexed = lexReusingInline(normalizedText, this.lexedBlocks?.deref());
+      tokens = lexed.tokens;
+      this.lexedBlocks = lexed.reusable && new WeakRef(lexed.reusable);
       trimPartialClosingFences(tokens);
       removeHtmlCommentBlocks(tokens);
       this.cachedTokens = new WeakRef({ source: normalizedText, tokens });
@@ -9682,6 +9754,9 @@ class Markdown {
     this.defaultStylePrefix = sentinelIndex >= 0 ? styled.slice(0, sentinelIndex) : "";
     return this.defaultStylePrefix;
   }
+  applyBlockTextStyle(text, styleContext) {
+    return styleContext ? styleContext.applyText(text) : this.applyDefaultStyle(text);
+  }
   getStylePrefix(styleFn) {
     const sentinel = "\x00";
     const styled = styleFn(sentinel);
@@ -9738,7 +9813,7 @@ class Markdown {
         }
         for (const line of rendered.split(`
 `)) {
-          lines.push(this.applyDefaultStyle(line));
+          lines.push(this.applyBlockTextStyle(line, styleContext));
         }
         if (nextTokenType && nextTokenType !== "space") {
           lines.push("");
@@ -9837,7 +9912,7 @@ class Markdown {
         break;
       case "html":
         if ("raw" in token && typeof token.raw === "string") {
-          lines.push(this.applyDefaultStyle(stripHtmlComments(token.raw).trim()));
+          lines.push(this.applyBlockTextStyle(stripHtmlComments(token.raw).trim(), styleContext));
         }
         break;
       case "space":
@@ -9960,7 +10035,7 @@ class Markdown {
       const bullet = token.ordered ? this.options.preserveOrderedListMarkers ? this.getOrderedListMarker(item) ?? `${startNumber + i}. ` : `${startNumber + i}. ` : this.options.preserveOrderedListMarkers ? this.getUnorderedListMarker(item) ?? "- " : "- ";
       const taskMarker = item.task ? `[${item.checked ? "x" : " "}] ` : "";
       const marker = bullet + taskMarker;
-      const firstPrefix = indent + this.theme.listBullet(marker);
+      const firstPrefix = indent + this.theme.listBullet(marker) + (styleContext?.stylePrefix ?? "");
       const continuationPrefix = indent + " ".repeat(visibleWidth(marker));
       const itemWidth = Math.max(1, width - visibleWidth(firstPrefix));
       let renderedAnyLine = false;

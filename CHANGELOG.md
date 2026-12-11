@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Updated the repository's `cross-spawn` override to 7.1.1 to address GHSA-w3gc-668g-rf8f in the dependency graph. This does not update separately installed Pi hosts.
 
+### Changed
+
+- Updated Pi development packages (`pi-ai`, `pi-coding-agent`, and `pi-tui`) to 1.9.1, Oxlint and its plugins to 1.97.0, `@types/node` to 26.6.12, Knip to 6.55.0, lint-staged to 17.7.0, and TypeBox to 1.4.9. Peer dependency ranges remain unchanged.
+
 ### Fixed
 
 - Fresh Advisor requests now prefer the latest complete text-bearing user-role entry within half of the remaining conversation budget, retain the current invocation first when it fits, and pass the same bounded selection to Scout and image attachment. Oversized messages are omitted whole; user-role is not treated as authenticated human provenance.
