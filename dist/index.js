@@ -20045,7 +20045,9 @@ var registerAskAdvisorTool = ({
               {
                 text: `${result.followUp ? "Advisor follow-up" : "Advisor"} (${result.model})
 
-${result.markdown}`,
+${result.markdown}
+
+adviceId: ${result.adviceId}`,
                 type: "text"
               }
             ],

@@ -160,12 +160,29 @@ const replayContext = (
       message: {
         content: [
           {
+            arguments: { path: "example.txt" },
+            id: "replay-read",
+            name: "read",
+            type: "toolCall",
+          },
+        ],
+        role: "assistant",
+        timestamp: 2,
+      },
+      type: "message",
+    },
+    {
+      message: {
+        content: [
+          {
             text: `${"bounded-tool-output\n".repeat(20)}end-of-output`,
             type: "text",
           },
         ],
         isError: false,
         role: "toolResult",
+        timestamp: 3,
+        toolCallId: "replay-read",
         toolName: "read",
       },
       type: "message",
