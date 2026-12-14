@@ -3210,7 +3210,7 @@ function truncateFragmentToWidth(text, maxWidth) {
   if (!hasAnsi && !hasTabs) {
     let result = "";
     let width = 0;
-    for (const { segment } of graphemeSegmenter.segment(text)) {
+    for (const segment of graphemesOf(text)) {
       const w = graphemeWidth(segment);
       if (width + w > maxWidth) {
         break;
@@ -3252,7 +3252,7 @@ function truncateFragmentToWidth(text, maxWidth) {
       }
       end++;
     }
-    for (const { segment } of graphemeSegmenter.segment(text.slice(i, end))) {
+    for (const segment of graphemesOf(text.slice(i, end))) {
       const w = graphemeWidth(segment);
       if (width + w > maxWidth) {
         return { text: result, width };
@@ -3285,6 +3285,8 @@ function isStandaloneGraphemeUnit(code) {
     return true;
   if (code >= 160 && code <= 767)
     return code !== 173;
+  if (code >= 880 && code <= 1327)
+    return code < 1155 || code > 1161;
   if (code >= 8208 && code <= 11263) {
     return !(code >= 8232 && code <= 8238) && !(code >= 8288 && code <= 8303) && !(code >= 8400 && code <= 8447);
   }
@@ -3751,10 +3753,6 @@ function updateTrackerFromText(text, tracker) {
     i = text.indexOf("\x1B", i);
   }
 }
-function* graphemeSegments(text) {
-  for (const { segment } of graphemeSegmenter.segment(text))
-    yield segment;
-}
 function splitIntoTokensWithAnsi(text) {
   const tokens = [];
   let current = "";
@@ -3784,7 +3782,7 @@ function splitIntoTokensWithAnsi(text) {
       end = text.length;
     const chunk = text.slice(i, end);
     const ascii = isPrintableAscii(chunk);
-    for (const segment of ascii ? chunk : graphemeSegments(chunk)) {
+    for (const segment of graphemesOf(chunk)) {
       const segmentIsSpace = segment === " ";
       if (!ascii && !segmentIsSpace && cjkBreakRegex.test(segment)) {
         flushCurrent();
@@ -3932,8 +3930,8 @@ function breakLongWord(word, width, tracker) {
         end++;
       }
       const textPortion = word.slice(i, end);
-      for (const seg of graphemeSegmenter.segment(textPortion)) {
-        segments.push({ type: "grapheme", value: seg.segment });
+      for (const segment of graphemesOf(textPortion)) {
+        segments.push({ type: "grapheme", value: segment });
       }
       i = end;
     }
@@ -4009,7 +4007,7 @@ function truncateToWidth(text, maxWidth, ellipsis = "...", pad = false) {
   const hasAnsi = text.includes("\x1B");
   const hasTabs = text.includes("\t");
   if (!hasAnsi && !hasTabs) {
-    for (const { segment } of graphemeSegmenter.segment(text)) {
+    for (const segment of graphemesOf(text)) {
       const width = graphemeWidth(segment);
       if (keepContiguousPrefix && keptWidth + width <= targetWidth) {
         result += segment;
@@ -4061,7 +4059,7 @@ function truncateToWidth(text, maxWidth, ellipsis = "...", pad = false) {
         }
         end++;
       }
-      for (const { segment } of graphemeSegmenter.segment(text.slice(i, end))) {
+      for (const segment of graphemesOf(text.slice(i, end))) {
         const width = graphemeWidth(segment);
         if (keepContiguousPrefix && keptWidth + width <= targetWidth) {
           if (pendingAnsi) {
