@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+## 0.18.3 - 2026-12-14
+
 ### Changed
 
 - Updated Pi development packages (`pi-ai`, `pi-coding-agent`, and `pi-tui`) to 1.10.0 and Knip to 6.56.0. Peer dependency ranges remain unchanged.
