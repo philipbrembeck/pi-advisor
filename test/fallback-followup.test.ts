@@ -264,10 +264,14 @@ describe("Advisor follow-up payload cache", () => {
               ctx
             );
 
+          const firstId = first.content[0].text.split("\n\nadviceId: ").at(-1);
+
+          expect(firstId).toBe(first.details.adviceId);
+
           const second = await tools.get("ask_advisor").execute(
             "second",
             {
-              followUpTo: first.details.adviceId,
+              followUpTo: firstId,
               question: "What edge case did the review miss?",
             },
             new AbortController().signal,
@@ -298,6 +302,9 @@ describe("Advisor follow-up payload cache", () => {
             text: second.details.text,
           });
           expect(second.content[0].text).toContain("Advisor follow-up");
+          expect(second.content[0].text).toEndWith(
+            `\n\nadviceId: ${second.details.adviceId}`
+          );
           expect(session.consumedCalls).toBe(2);
           expect(second.details.adviceId).not.toBe(first.details.adviceId);
         }

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+### Fixed
+
+- `ask_advisor` now includes the latest `adviceId` in the text the model receives, so it can ask follow-up questions and record outcomes without Codemode ([#62](https://github.com/philipbrembeck/pi-advisor/issues/62)).
+
 ## 0.18.2 - 2026-12-11
 
 ### Security

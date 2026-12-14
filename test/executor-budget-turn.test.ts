@@ -88,7 +88,7 @@ describe("Budget feedback after registered consultation paths", () => {
         expect(result.structuredContent.text).toBe("Review complete.");
         expect(result.details.text).toBe(result.structuredContent.text);
         expect(result.content[0].text).toBe(
-          `Advisor (test/advisor)\n\n${result.structuredContent.text}`
+          `Advisor (test/advisor)\n\n${result.structuredContent.text}\n\nadviceId: ${result.structuredContent.adviceId}`
         );
         expect(update.entries[0].content).toContain(
           "remaining this session: 0."

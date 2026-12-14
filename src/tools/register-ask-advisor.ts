@@ -427,7 +427,7 @@ export const registerAskAdvisorTool = ({
           const response: AgentToolResult<AdvisorToolDetails> = {
             content: [
               {
-                text: `${result.followUp ? "Advisor follow-up" : "Advisor"} (${result.model})\n\n${result.markdown}`,
+                text: `${result.followUp ? "Advisor follow-up" : "Advisor"} (${result.model})\n\n${result.markdown}\n\nadviceId: ${result.adviceId}`,
                 type: "text",
               },
             ],
