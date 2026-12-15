@@ -1,7 +1,7 @@
 {
   "name": "pi-advisor-flow",
   "version": "0.18.3",
-  "description": "Advanced Executor/Advisor flow for Pi, fully configurable and extendable.",
+  "description": "Advanced Executor/Advisor flow for Pi and OMP, fully configurable and extendable.",
   "keywords": [
     "advisor",
     "herdr",
@@ -9,7 +9,9 @@
     "pi-advisor",
     "pi-coding-agent",
     "pi-extension",
-    "pi-package"
+    "pi-package",
+    "oh-my-pi",
+    "omp"
   ],
   "homepage": "https://github.com/philipbrembeck/pi-advisor",
   "license": "MIT",
