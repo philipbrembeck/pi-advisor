@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+### Security
+
+- Updated the repository's resolved `semver` to 7.8.6 to address GHSA-rfgr-cjwv-66j6. This override does not affect consumer installations.
+
+### Changed
+
+- Updated Oxlint and `@oxlint/plugins` to 1.98.0 and Knip to 6.56.2.
+
 ## 0.18.3 - 2026-12-14
 
 ### Changed
