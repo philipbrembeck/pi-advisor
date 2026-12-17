@@ -34,6 +34,7 @@ const expectedFiles = [
   "docs/development.md",
   "docs/herdr.md",
   "docs/privacy.md",
+  "docs/provider-compatibility.md",
   "extensions/index.ts",
   "locales/de.json",
   "locales/en.json",
