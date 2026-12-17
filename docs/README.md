@@ -1,6 +1,6 @@
 # pi-advisor documentation
 
-- [Provider compatibility reports](provider-compatibility.md) — configuration recipes and explicit verification scope.
+- [Provider compatibility reports](provider-compatibility.md) — provider links and verification status.
 - [Configuration](configuration.md) — settings, defaults, Simple mode, persistent activation, context limits, and automatic loop gates.
 - [Privacy and data handling](privacy.md) — conversation and repository context, redaction, tool policies, project preferences, outcome logging, session summaries, and Herdr.
 - [Development](development.md) — local setup and required checks.
