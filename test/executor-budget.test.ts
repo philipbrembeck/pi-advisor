@@ -1,10 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 
 import { resetConfigCache } from "../src/config.ts";
+import {
+  advisorLogFeedbackRef,
+  advisorMaxCallsPerSessionRef,
+  setAdvisorLogFeedbackRef,
+  setAdvisorMaxCallsPerSessionRef,
+  setSimpleModeRef,
+  simpleModeRef,
+} from "../src/config/state.ts";
 import { AdvisorSessionState } from "../src/session-state.ts";
 import { registerAdvisorTool } from "../src/tools.ts";
 import { withAgentDir } from "./helpers/config-fixture.ts";
@@ -56,6 +64,28 @@ const inContext = (message: any) => ({
   ...message,
   role: "custom",
   timestamp: 0,
+});
+
+interface RuntimeSettings {
+  logFeedback: boolean;
+  maxCalls: number | undefined;
+  simpleMode: boolean;
+}
+
+let previousSettings: RuntimeSettings;
+
+beforeEach(() => {
+  previousSettings = {
+    logFeedback: advisorLogFeedbackRef,
+    maxCalls: advisorMaxCallsPerSessionRef,
+    simpleMode: simpleModeRef,
+  };
+});
+
+afterEach(() => {
+  setAdvisorLogFeedbackRef(previousSettings.logFeedback);
+  setAdvisorMaxCallsPerSessionRef(previousSettings.maxCalls);
+  setSimpleModeRef(previousSettings.simpleMode);
 });
 
 describe("Executor Advisor log feedback", () => {

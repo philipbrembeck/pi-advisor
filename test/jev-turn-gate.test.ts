@@ -100,6 +100,8 @@ const turn = (h: Harness, ctx?: ExtensionContext) =>
   handleJevTurnEnd(h.registration, ctx ?? ctxWith());
 
 beforeEach(() => {
+  setSimpleModeRef(false);
+  setAdvisorMaxCallsPerSessionRef(undefined);
   setAdvisorJevTurnGateEveryTurnsRef(2);
   setAdvisorJevTurnGateNoulThresholdRef(0.8);
   setAdvisorJevClassifierRef("typesafe/jev-latest");
