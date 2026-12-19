@@ -40,24 +40,19 @@ const withTempDirectory = (run: (directory: string) => void) => {
 };
 
 describe("Bun install version guard", () => {
-  test("rejects versions older than 1.4.5", () => {
+  test("rejects versions older than 1.5.0", () => {
     withTempDirectory((cwd) => {
-      const result = runGuard(guardPath, cwd, "bun/1.4.4 npm/?", projectRoot);
+      const result = runGuard(guardPath, cwd, "bun/1.4.5 npm/?", projectRoot);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("requires Bun 1.4.5 or newer");
+      expect(result.stderr).toContain("requires Bun 1.5.0 or newer");
     });
   });
 
   test("accepts the minimum and newer Bun releases", () => {
     withTempDirectory((cwd) => {
-      const minimum = runGuard(guardPath, cwd, "bun/1.4.5 npm/?", projectRoot);
+      const minimum = runGuard(guardPath, cwd, "bun/1.5.0 npm/?", projectRoot);
 
-      const newer = runGuard(
-        guardPath,
-        cwd,
-        "bun/1.5.0-canary.1 npm/?",
-        projectRoot
-      );
+      const newer = runGuard(guardPath, cwd, "bun/1.5.1 npm/?", projectRoot);
 
       expect(minimum.status).toBe(0);
       expect(newer.status).toBe(0);
@@ -69,7 +64,7 @@ describe("Bun install version guard", () => {
       const result = runGuard(
         guardPath,
         cwd,
-        "bun/1.4.5-canary.1 npm/?",
+        "bun/1.5.0-canary.1 npm/?",
         projectRoot
       );
 
@@ -112,7 +107,7 @@ describe("Bun install version guard", () => {
       copyFileSync(guardPath, consumerGuard);
       writeFileSync(
         join(consumerRoot, "package.json"),
-        JSON.stringify({ packageManager: "bun@1.4.5" })
+        JSON.stringify({ packageManager: "bun@1.5.0" })
       );
 
       const result = runGuard(

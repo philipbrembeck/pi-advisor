@@ -2548,7 +2548,7 @@ ${e}</tr>
     return t && (i += ` title="${T(t)}"`), i += ">", i;
   }
   text(e) {
-    return "tokens" in e && e.tokens ? this.parser.parseInline(e.tokens) : ("escaped" in e) && e.escaped ? e.text : T(e.text);
+    return "tokens" in e && e.tokens ? this.parser.parseInline(e.tokens) : "escaped" in e && e.escaped ? e.text : T(e.text);
   }
 };
 var L = class {
@@ -11198,7 +11198,7 @@ var metadataRequest = (clear) => ({
 class HerdrAdvisorActivity {
   #activeConsultations = 0;
   #activeByOwner = new Map;
-  #defaultOwner = Symbol("default Herdr Advisor activity");
+  #defaultOwner = /* @__PURE__ */ Symbol("default Herdr Advisor activity");
   report;
   enabled;
   constructor(report = sendToHerdr, enabled = () => true) {
@@ -17435,7 +17435,7 @@ var MAX_LOG_BYTES = 1024 * 1024;
 var OUTCOME_LOG_MAX_BYTES = MAX_LOG_BYTES;
 var statePath = () => join5(getAgentDir5(), "advisor-outcomes-salt");
 var outcomeLogPath = () => join5(getAgentDir5(), "advisor-outcomes.jsonl");
-var isErrnoException = (error) => error instanceof Error && ("code" in error);
+var isErrnoException = (error) => error instanceof Error && "code" in error;
 var salt = async () => {
   const path = statePath();
   await mkdir(getAgentDir5(), { mode: 448, recursive: true });
@@ -17544,7 +17544,7 @@ var appendOutcome = async (record) => {
 var ADOPTION_SET = new Set(ADOPTIONS);
 var VALIDATION_SET = new Set(VALIDATIONS);
 var TRIGGER_SET = new Set(OUTCOME_TRIGGERS);
-var isErrnoException2 = (error) => error instanceof Error && ("code" in error);
+var isErrnoException2 = (error) => error instanceof Error && "code" in error;
 var isOutcomeRecord = (value) => isRecord(value) && value.v === 1 && isString(value.adoption) && ADOPTION_SET.has(value.adoption) && isString(value.adviceHash) && isString(value.timestamp) && Number.isFinite(Date.parse(value.timestamp)) && isString(value.trigger) && TRIGGER_SET.has(value.trigger) && isString(value.validationStatus) && VALIDATION_SET.has(value.validationStatus);
 var parseOutcomeLog = (text) => {
   const records = [];
@@ -19827,7 +19827,7 @@ var assertAdvisorModelAccess = (ctx) => {
     throw new Error(accessReason);
   }
 };
-var isAdvisorToolContext = (value) => value !== undefined && isRecordOf(value.state) && typeof value.invalidate === "function" && ("lastComponent" in value);
+var isAdvisorToolContext = (value) => value !== undefined && isRecordOf(value.state) && typeof value.invalidate === "function" && "lastComponent" in value;
 var resolveFollowUp = (params, session) => {
   if (!params.followUpTo) {
     return;

@@ -50,8 +50,8 @@
     "check:boundaries": "node scripts/check-module-boundaries.mjs",
     "format": "bun fmt --no-script --print-width 80 --trailing-comma es5 --sort-imports --bracket-same-line --ignore-pattern 'bench/tasks/**/traps.toml' --ignore-pattern 'dist/**'",
     "knip": "knip",
-    "lint": "oxlint",
-    "lint:fix": "oxlint --fix",
+    "lint": "bun lint --no-script",
+    "lint:fix": "bun lint --no-script --fix",
     "prepack": "bun run build >/dev/null",
     "package:check": "node scripts/check-package.mjs",
     "preinstall": "node scripts/check-bun-version.mjs",
@@ -71,13 +71,13 @@
     "@oxlint/plugins": "1.98.0",
     "@types/node": "^26.6.12",
     "@typesafe-ai/sdk": "^0.7.0",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "husky": "^9.1.7",
     "knip": "6.56.2",
     "lint-staged": "^17.7.0",
     "oxlint": "1.98.0",
-    "typebox": "1.4.9",
-    "typescript": "^7.0.2",
+    "typebox": "1.4.10",
+    "typescript": "^7.1.2",
     "ultracite": "8.3.2"
   },
   "peerDependencies": {
@@ -116,7 +116,7 @@
     "semver": "7.8.6",
     "undici": "8.12.2"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "pi": {
     "extensions": [
       "./dist/index.js"
@@ -129,7 +129,7 @@
   "lint-staged": {
     "*.{ts,tsx}": [
       "bun fmt --no-script --print-width 80 --trailing-comma es5 --sort-imports --bracket-same-line --ignore-pattern 'bench/tasks/**/traps.toml' --ignore-pattern 'dist/**'",
-      "oxlint --fix --no-error-on-unmatched-pattern"
+      "bun lint --no-script --fix --no-error-on-unmatched-pattern"
     ],
     "*.{json,jsonc}": [
       "bun fmt --no-script --print-width 80 --trailing-comma es5 --ignore-pattern 'bench/tasks/**/traps.toml' --ignore-pattern 'dist/**'"

@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Updated the development and CI Bun requirement to 1.5.0, Bun types to 1.5.0, TypeBox to 1.4.10, and TypeScript to 7.1.2. Peer dependency ranges remain unchanged.
+- Switched linting to Bun lint with Ultracite and the local rule. Bun 1.5 does not support Ultracite's JSDoc rules or `typescript/no-unsafe-class-instance-assignment`; these are excluded. Oxlint remains installed for Ultracite's configuration imports.
 - Updated Oxlint and `@oxlint/plugins` to 1.98.0 and Knip to 6.56.2.
 
 ## 0.18.3 - 2026-12-14

@@ -2,8 +2,20 @@ import { defineConfig } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 
+const bunCore = {
+  ...core,
+  plugins: core.plugins.filter((plugin) => plugin !== "jsdoc"),
+  rules: Object.fromEntries(
+    Object.entries(core.rules).filter(
+      ([name]) =>
+        !name.startsWith("jsdoc/") &&
+        name !== "typescript/no-unsafe-class-instance-assignment"
+    )
+  ),
+};
+
 export default defineConfig({
-  extends: [core, antiSlop],
+  extends: [bunCore, antiSlop],
   ignorePatterns: [...core.ignorePatterns, "bench/**", "dist/**", "docs/**"],
   jsPlugins: [
     {
