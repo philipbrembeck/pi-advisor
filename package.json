@@ -23,9 +23,11 @@
   "files": [
     "dist",
     "docs/benchmark.md",
+    "docs/compatibility-matrix.md",
     "docs/configuration.md",
     "docs/development.md",
     "docs/herdr.md",
+    "docs/known-upstream-blockers.md",
     "docs/privacy.md",
     "docs/README.md",
     "extensions",

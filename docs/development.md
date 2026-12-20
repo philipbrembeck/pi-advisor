@@ -35,6 +35,16 @@ Bun lint uses Ultracite's Oxlint presets and the local JavaScript plugin. The Ox
 
 `bun test` covers the normal suite. Run `bun run test:bench` for the repository-only benchmark tests.
 
+## Harness integration smoke tests
+
+`test/harnesses/run-smoke.mjs` provisions real harnesses (Pi, Feynman, my-pi, mu) in isolated temporary environments, installs the packed npm tarball through each harness's native package mechanism, and verifies registration, consultation, and enforced gates against a deterministic mock provider. It needs network access for npm installs and takes a few minutes per host:
+
+```bash
+node test/harnesses/run-smoke.mjs --host pi,feynman
+```
+
+Details, scenarios, and status reporting live in [test/harnesses/README.md](../test/harnesses/README.md); per-harness evidence and tiers live in [compatibility-matrix.md](compatibility-matrix.md) and [known-upstream-blockers.md](known-upstream-blockers.md). CI runs the matrix in `.github/workflows/harness-smoke.yml`.
+
 `src/tools/register-ask-advisor.ts` exceeds the usual ~300-line target because registration and the sequential screening, budget, one-shot handoff, streaming, and error cleanup path share one ordered execution boundary; splitting that boundary risks changing when a call becomes chargeable or consumes consent.
 
 GitHub Actions manages release tags and publishing from `package.json`. Do not create release tags manually.

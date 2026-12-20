@@ -12,7 +12,7 @@ A second-opinion workflow for [Pi](https://github.com/earendil-works/pi) coding 
 
 Keep implementation on a fast **Executor** model and borrow a smarter **Advisor** model only for big decisions, stalled work, and final reviews. The Executor stays in charge; the Advisor flags risks, challenges assumptions, and suggests checks without taking over or running tools. [Why this helps →](https://philipbrembeck.com/writings/2026/07/only-as-much-intelligence-as-you-need)
 
-**Works natively with [Pi](https://github.com/earendil-works/pi) & [Oh-my-Pi](https://github.com/can1357/oh-my-pi).** A [Claude Code fork](https://github.com/philipbrembeck/pi-advisor-claude) is also available.
+**Works natively with [Pi](https://github.com/earendil-works/pi) & [Oh-my-Pi](https://github.com/can1357/oh-my-pi).** Also runs on Pi-based harnesses — see [Supported harnesses](#supported-harnesses). A [Claude Code fork](https://github.com/philipbrembeck/pi-advisor-claude) is also available.
 
 ## Features
 
@@ -35,6 +35,23 @@ npm install pi-advisor-flow@dev         # Dev preview
 
 Reload Pi after installing. Includes `/skill:pi-advisor-flow`. Ask the agent in chat to inspect or change settings (with confirmation).
 
+## Supported harnesses
+
+One npm package, installed through each harness's native mechanism. Verified by the integration smoke suite ([docs](docs/compatibility-matrix.md)):
+
+| Harness              | Status                           | Install                                                                     |
+| -------------------- | -------------------------------- | --------------------------------------------------------------------------- |
+| Pi 1.10.0            | ✅ fully supported               | `pi install npm:pi-advisor-flow`                                            |
+| Oh-my-Pi             | ✅ fully supported               | `omp plugin install pi-advisor-flow`                                        |
+| Feynman 0.5.85       | ✅ fully supported               | `PI_CODING_AGENT_DIR="$HOME/.feynman/agent" pi install npm:pi-advisor-flow` |
+| my-pi 0.10.2         | ✅ fully supported               | `my-pi install npm:pi-advisor-flow`                                         |
+| mu (mu-agent 0.3.16) | ✅ fully supported¹              | `mu install npm:pi-advisor-flow`                                            |
+| DeepSeek Harness     | ⚠️ experimental (pi2dsh preview) | `dsh plugin add pi2dsh@0.28.0-next.1` then `dsh plugin add pi-advisor-flow` |
+| GSD Pi               | 🚧 blocked at load (upstream)    | —                                                                           |
+| PI-Desktop           | ⚠️ experimental                  | manual placement                                                            |
+
+¹ mu's optional judge/permission layer can gate extension tools; grant permission interactively or run with judges disabled.
+
 ## Quick Start
 
 ```text
@@ -47,7 +64,7 @@ Reload Pi after installing. Includes `/skill:pi-advisor-flow`. Ask the agent in 
 Or enable and set both models at once:
 
 ```text
-/advisor executor=openai-codex/gpt-5.6-luna advisor=openai-codex/gpt-5.6-sol
+/advisor executor=openai-codex/gpt-6.1-luna advisor=openai-codex/gpt-6.3-astra
 ```
 
 Enable **Simple Mode** in `/advisor-settings` for the fastest setup.
@@ -80,7 +97,7 @@ const checks = await Promise.all(
       exit_code: result.exit_code,
       truncated: result.truncated,
     };
-  }),
+  })
 );
 
 return await tools.ask_advisor({

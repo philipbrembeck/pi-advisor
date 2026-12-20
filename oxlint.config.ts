@@ -62,6 +62,15 @@ export default defineConfig({
         "no-console": "off",
       },
     },
+    {
+      files: ["test/harnesses/**/*.mjs"],
+      rules: {
+        // SAFETY: harness orchestration is CLI process plumbing with child-process event handlers.
+        "no-console": "off",
+        "promise/prefer-await-to-callbacks": "off",
+        "promise/param-names": "off",
+      },
+    },
   ],
   rules: {
     // SAFETY: Advisor flows are sequential by design; reordering awaits would change semantics.

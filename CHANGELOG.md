@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+### Added
+
+- Multi-harness support: the package now runs on Pi-based harnesses through their native package managers — Feynman (`pi install` with `PI_CODING_AGENT_DIR=~/.feynman/agent`), my-pi (`my-pi install`), and mu (`mu install`). No adapter code is required; each host verified by a new integration smoke suite that packs the npm tarball, installs it through the host's native mechanism, and checks tool registration, advisor consultation through the host model registry, and enforced loop-gate blocking against a deterministic mock provider (`test/harnesses/run-smoke.mjs`, CI matrix in `.github/workflows/harness-smoke.yml`).
+- `docs/compatibility-matrix.md`: per-harness evidence, install commands, and support tiers (fully supported, partial, blocked at load, unsupported) based on observed runtime behavior.
+- `docs/known-upstream-blockers.md`: exact missing capabilities and minimal reproductions for GSD Pi (import-alias gap), DeepSeek Harness via pi2dsh (event and renderer gaps, preview pinning), PI-Desktop (inert ExtensionAPI members), and the unsupported harnesses (MiniMax Code, Flue, OpenClaw).
+
 ### Security
 
 - Updated the repository's resolved `semver` to 7.8.6 to address GHSA-rfgr-cjwv-66j6. This override does not affect consumer installations.

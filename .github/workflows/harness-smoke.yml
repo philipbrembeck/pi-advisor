@@ -1,0 +1,65 @@
+name: Harness smoke tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: "Comma-separated host ids (empty = all)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "0 4 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.host }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [pi, feynman, my-pi, mu]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d501cd3534609212fbc78bc88c33a6fbdc39a56 # v8.0.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@4a9e00d5b5fc32a2d6c82f3d83fd7fd80e4f85c8 # v8.0.0
+        with:
+          node-version: 24
+
+      - name: Cache harness installs
+        uses: actions/cache@0049a7dfc536c2c4a0c2d913e0cd3f19a1f8e1b8 # v5.0.0
+        with:
+          path: ~/.npm
+          key: harness-smoke-${{ runner.os }}-node24-${{ matrix.host }}
+
+      - name: Run smoke test
+        run: node test/harnesses/run-smoke.mjs --host ${{ matrix.host }} --json > smoke-report.json
+
+      - name: Report status separately
+        if: always()
+        run: |
+          node -e '
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync("smoke-report.json", "utf-8"));
+          for (const result of report.results) {
+            console.log(`${result.host}: ${result.status}${result.detail ? " — " + result.detail : ""}`);
+            for (const scenario of result.scenarios ?? []) {
+              for (const failure of scenario.failures ?? []) {
+                console.log(`  ${scenario.scenario}: ${failure}`);
+              }
+            }
+          }
+          '
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@ea165f8ea3fb2e35a5d4995a4cf36c7e7fd8b75e # v9.4.7
+        with:
+          name: smoke-report-${{ matrix.host }}
+          path: smoke-report.json
