@@ -73,12 +73,12 @@
     "@typesafe-ai/sdk": "^0.7.0",
     "bun-types": "1.5.0",
     "husky": "^9.1.7",
-    "knip": "6.56.2",
+    "knip": "6.57.0",
     "lint-staged": "^17.7.0",
     "oxlint": "1.98.0",
     "typebox": "1.4.10",
     "typescript": "^7.1.2",
-    "ultracite": "8.3.2"
+    "ultracite": "8.4.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "^1.0.0",
