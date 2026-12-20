@@ -126,6 +126,11 @@
     ],
     "image": "https://raw.githubusercontent.com/philipbrembeck/pi-advisor/refs/heads/main/assets/hero.png"
   },
+  "omp": {
+    "extensions": [
+      "./dist/index.js"
+    ]
+  },
   "lint-staged": {
     "*.{ts,tsx}": [
       "bun fmt --no-script --print-width 80 --trailing-comma es5 --sort-imports --bracket-same-line --ignore-pattern 'bench/tasks/**/traps.toml' --ignore-pattern 'dist/**'",
