@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+## 0.19.0 - 2026-12-20
+
 ### Added
 
 - Multi-harness support: the package now runs on Pi-based harnesses through their native package managers — Feynman (`pi install` with `PI_CODING_AGENT_DIR=~/.feynman/agent`), my-pi (`my-pi install`), and mu (`mu install`). No adapter code is required; each host verified by a new integration smoke suite that packs the npm tarball, installs it through the host's native mechanism, and checks tool registration, advisor consultation through the host model registry, and enforced loop-gate blocking against a deterministic mock provider (`test/harnesses/run-smoke.mjs`, CI matrix in `.github/workflows/harness-smoke.yml`).
