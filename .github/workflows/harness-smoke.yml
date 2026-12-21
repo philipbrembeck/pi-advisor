@@ -25,15 +25,15 @@ jobs:
         host: [pi, feynman, my-pi, mu]
     steps:
       - name: Check out repository
-        uses: actions/checkout@3d501cd3534609212fbc78bc88c33a6fbdc39a56 # v8.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@4a9e00d5b5fc32a2d6c82f3d83fd7fd80e4f85c8 # v8.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
 
       - name: Cache harness installs
-        uses: actions/cache@0049a7dfc536c2c4a0c2d913e0cd3f19a1f8e1b8 # v5.0.0
+        uses: actions/cache@a7833574556fa59680c1b7cb190c1735db73ebf0 # v5.0.0
         with:
           path: ~/.npm
           key: harness-smoke-${{ runner.os }}-node24-${{ matrix.host }}
@@ -59,7 +59,7 @@ jobs:
 
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@ea165f8ea3fb2e35a5d4995a4cf36c7e7fd8b75e # v9.4.7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-report-${{ matrix.host }}
           path: smoke-report.json
