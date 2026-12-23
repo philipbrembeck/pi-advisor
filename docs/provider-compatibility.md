@@ -7,4 +7,5 @@ Pi Advisor uses Pi's model registry and provider implementations.
 ### A2Agent
 
 - Link: [A2Agent](https://a2agent.me/)
-- Status: Not verified.
+- Status: Verified for `ask_advisor` over OpenAI Chat Completions with
+  `deepseek-v4-flash` and `deepseek-v4-pro` in both Executor and Advisor roles.
