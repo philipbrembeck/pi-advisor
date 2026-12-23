@@ -2,7 +2,7 @@
 
 <div align="center">
 
-[![Watch the 40 second reel](https://raw.githubusercontent.com/philipbrembeck/pi-advisor/refs/heads/main/assets/reel-poster.png)](https://github.com/user-attachments/assets/ef18666e-05da-4fb7-a541-53494a28e2fb)
+[![Watch the film](https://github.com/user-attachments/assets/4a7e4d1c-3b7f-4538-a657-d58b9769d69a)](https://github.com/user-attachments/assets/560421a5-d1db-4e34-b593-0420bfb966c7)
 
 A second-opinion workflow for [Pi](https://github.com/earendil-works/pi) coding agents, inspired by ["Steering Black-Box LLMs with Advisor Models"](https://arxiv.org/abs/2510.02453) and Claude's [Advisor](https://code.claude.com/docs/en/advisor).
 
