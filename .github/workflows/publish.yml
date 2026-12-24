@@ -19,6 +19,7 @@ on:
       - docs/herdr.md
       - docs/known-upstream-blockers.md
       - docs/privacy.md
+      - docs/provider-compatibility.md
       - docs/README.md
       - "extensions/**"
       - "locales/**"
