@@ -85,5 +85,6 @@ export default defineConfig({
     "unicorn/import-style": "off",
     // SAFETY: removing `undefined` args breaks required-nullable arity and Promise<undefined> returns.
     "unicorn/no-useless-undefined": "off",
+    "eslint/preserve-caught-error": ["error", { requireCatchParameter: false }],
   },
 });

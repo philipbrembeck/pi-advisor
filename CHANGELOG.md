@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+### Changed
+
+- Updated Pi build dependencies (`pi-ai`, `pi-coding-agent`, and `pi-tui`) to 1.12.0, Oxlint and `@oxlint/plugins` to 1.100.0, Knip to 6.59.0, TypeBox to 1.4.13, and Ultracite to 8.4.2; regenerated `dist/index.js`. Peer dependency ranges remain unchanged.
+
 ## 0.19.0 - 2026-12-20
 
 ### Added

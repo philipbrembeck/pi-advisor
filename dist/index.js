@@ -2999,6 +2999,18 @@ function scorePositions(textLower, positions) {
   }
   return score;
 }
+function alignFrom(normalizedQuery, textLower, start, positions) {
+  let next = start;
+  for (const char of normalizedQuery) {
+    const i = textLower.indexOf(char, next);
+    if (i === -1) {
+      return false;
+    }
+    positions.push(i);
+    next = i + 1;
+  }
+  return true;
+}
 function matchQuery(normalizedQuery, textLower) {
   if (normalizedQuery.length === 0) {
     return { matches: true, score: 0 };
@@ -3007,20 +3019,15 @@ function matchQuery(normalizedQuery, textLower) {
     return { matches: false, score: 0 };
   }
   const positions = [];
-  let lastMatchIndex = -1;
-  for (let queryIndex = 0;queryIndex < normalizedQuery.length; queryIndex++) {
-    const i = textLower.indexOf(normalizedQuery[queryIndex], lastMatchIndex + 1);
-    if (i === -1) {
-      return { matches: false, score: 0 };
-    }
-    positions.push(i);
-    lastMatchIndex = i;
+  if (!alignFrom(normalizedQuery, textLower, 0, positions)) {
+    return { matches: false, score: 0 };
   }
   let score = scorePositions(textLower, positions);
-  for (let start = textLower.indexOf(normalizedQuery);start !== -1; start = textLower.indexOf(normalizedQuery, start + 1)) {
-    for (let k = 0;k < positions.length; k++) {
-      positions[k] = start + k;
-    }
+  const anchor = normalizedQuery.match(/^(?:[a-z]{2,}|[0-9]{2,})/)?.[0] ?? normalizedQuery;
+  for (let start = textLower.indexOf(anchor, positions[0] + 1);start !== -1; start = textLower.indexOf(anchor, start + 1)) {
+    positions.length = 0;
+    if (!alignFrom(normalizedQuery, textLower, start, positions))
+      break;
     score = Math.min(score, scorePositions(textLower, positions));
   }
   if (normalizedQuery === textLower) {
@@ -3032,20 +3039,19 @@ function fuzzyMatch(query, text) {
   const queryLower = query.toLowerCase();
   const textLower = text.toLowerCase();
   const primaryMatch = matchQuery(queryLower, textLower);
-  if (primaryMatch.matches) {
+  const parts = queryLower.match(/^([a-z]+)([0-9]+)$/) ?? queryLower.match(/^([0-9]+)([a-z]+)$/);
+  if (!parts) {
     return primaryMatch;
   }
-  const alphaNumericMatch = queryLower.match(/^(?<letters>[a-z]+)(?<digits>[0-9]+)$/);
-  const numericAlphaMatch = queryLower.match(/^(?<digits>[0-9]+)(?<letters>[a-z]+)$/);
-  const swappedQuery = alphaNumericMatch ? `${alphaNumericMatch.groups?.digits ?? ""}${alphaNumericMatch.groups?.letters ?? ""}` : numericAlphaMatch ? `${numericAlphaMatch.groups?.letters ?? ""}${numericAlphaMatch.groups?.digits ?? ""}` : "";
-  if (!swappedQuery) {
-    return primaryMatch;
-  }
-  const swappedMatch = matchQuery(swappedQuery, textLower);
+  const swappedMatch = matchQuery(`${parts[2]}${parts[1]}`, textLower);
   if (!swappedMatch.matches) {
     return primaryMatch;
   }
-  return { matches: true, score: swappedMatch.score + 5 };
+  const swappedScore = swappedMatch.score + 5;
+  if (primaryMatch.matches && primaryMatch.score <= swappedScore) {
+    return primaryMatch;
+  }
+  return { matches: true, score: swappedScore };
 }
 function fuzzyFilter(items, query, getText, getPenalty) {
   if (!query.trim()) {
@@ -3182,7 +3188,7 @@ var nonPrintingCharRegex = /^(?:\p{Default_Ignorable_Code_Point}|\p{Control}|\p{
 var markCharRegex = /^\p{Mark}$/v;
 var terminalSpacingMarkRegex = /^(?:[\p{Spacing_Mark}--[\u1734\u302E\u302F]]|[\u065F\u0F7F\u102B\u102C\u1031\u1033-\u1035\u1038\u103A-\u103E])+$/v;
 var rgiEmojiRegex = /^\p{RGI_Emoji}$/v;
-var WIDTH_CACHE_SIZE = 512;
+var WIDTH_CACHE_SIZE = 4096;
 var widthCache = new Map;
 var cjkBreakRegex = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}\p{Script_Extensions=Bopomofo}]/u;
 var cjkPunctuationRegex = new RegExp(`(?:(?=\\p{Punctuation})${cjkBreakRegex.source}|[，．：；！？（）［］｛｝“”‘’…—])`, "u");
@@ -5072,6 +5078,135 @@ var FAKE_CURSOR_END = "\x1B_pi:/fc\x07";
 function renderFakeCursor(text) {
   return `${FAKE_CURSOR_START}${text}${FAKE_CURSOR_END}`;
 }
+var RENDER_CHILD_LINES = /* @__PURE__ */ Symbol("renderChildLines");
+var RENDERED_CHILD_LINES = /* @__PURE__ */ Symbol("renderedChildLines");
+
+class ChildLines {
+  width;
+  children;
+  entries;
+  height;
+  joined;
+  constructor(width, children, entries) {
+    this.width = width;
+    this.children = children;
+    this.entries = entries;
+    let height = 0;
+    for (const entry of entries)
+      height += entryHeight(entry);
+    this.height = height;
+  }
+  joinLines() {
+    if (!this.joined) {
+      const lines = new Array(this.height);
+      appendEntries(this.entries, lines, 0);
+      this.joined = lines;
+    }
+    return this.joined;
+  }
+  anchorAt(row) {
+    const path = [];
+    let current = this;
+    let offset = row;
+    while (true) {
+      let index = 0;
+      while (index < current.entries.length && offset >= entryHeight(current.entries[index])) {
+        offset -= entryHeight(current.entries[index]);
+        index++;
+      }
+      const entry = current.entries[index];
+      if (!entry)
+        return;
+      path.push(index);
+      if (entry.kind === "nested") {
+        current = entry.childLines;
+        continue;
+      }
+      let textBefore = 0;
+      for (let line = 0;line < offset; line++)
+        textBefore += countText(entry.lines[line]);
+      let place = { kind: "text" };
+      if (countText(entry.lines[offset]) === 0) {
+        let blankRowsAbove = 0;
+        while (blankRowsAbove < offset && countText(entry.lines[offset - blankRowsAbove - 1]) === 0)
+          blankRowsAbove++;
+        place = { kind: "blank", blankRowsAbove };
+      }
+      return { path, component: current.children[index], textBefore, place };
+    }
+  }
+  rowOf(anchor) {
+    const found = followPath(this, anchor.path, anchor.component);
+    if (!found)
+      return;
+    const { lines } = found;
+    let index = 0;
+    let count = 0;
+    if (anchor.place.kind === "text") {
+      while (index < lines.length && count + countText(lines[index]) <= anchor.textBefore) {
+        count += countText(lines[index]);
+        index++;
+      }
+    } else {
+      while (index < lines.length && count < anchor.textBefore)
+        count += countText(lines[index++]);
+      for (let blank = 0;blank < anchor.place.blankRowsAbove && index + 1 < lines.length; blank++) {
+        if (countText(lines[index + 1]) > 0)
+          break;
+        index++;
+      }
+    }
+    return found.row + Math.min(index, Math.max(0, lines.length - 1));
+  }
+}
+function followPath(childLines, path, component) {
+  let current = childLines;
+  let row = 0;
+  for (let depth = 0;depth < path.length; depth++) {
+    const index = path[depth];
+    const entry = current.entries[index];
+    if (!entry)
+      return;
+    for (let previous = 0;previous < index; previous++)
+      row += entryHeight(current.entries[previous]);
+    if (depth === path.length - 1) {
+      return entry.kind === "lines" && current.children[index] === component ? { row, lines: entry.lines } : undefined;
+    }
+    if (entry.kind !== "nested")
+      return;
+    current = entry.childLines;
+  }
+  return;
+}
+function countText(line) {
+  let count = 0;
+  for (let index = 0;index < line.length; index++) {
+    const code = line.charCodeAt(index);
+    if (code === 27) {
+      const ansi = extractAnsiCode(line, index);
+      if (ansi)
+        index += ansi.length - 1;
+    } else if (code > 32 && code !== 160 && (code < 9472 || code > 9631)) {
+      count++;
+    }
+  }
+  return count;
+}
+function entryHeight(entry) {
+  return entry.kind === "lines" ? entry.lines.length : entry.childLines.height;
+}
+function appendEntries(entries, into, at) {
+  for (const entry of entries) {
+    if (entry.kind === "nested") {
+      at = appendEntries(entry.childLines.entries, into, at);
+      continue;
+    }
+    const part = entry.lines;
+    for (let index = 0;index < part.length; index++)
+      into[at++] = part[index];
+  }
+  return at;
+}
 function sameLines(a, b) {
   if (a === b)
     return true;
@@ -5083,22 +5218,46 @@ function sameLines(a, b) {
   }
   return true;
 }
+function isPlainContainer(component) {
+  return component instanceof Container && component.render === containerRender;
+}
 function renderChildLines(children, width, previous) {
-  const parts = children.map((child) => child.render(width));
-  if (previous?.width === width && previous.children.length === children.length && children.every((child, index) => child === previous.children[index] && sameLines(parts[index], previous.parts[index]))) {
-    return previous;
+  const count = children.length;
+  const reusable = previous?.width === width && previous.children.length === count ? previous : undefined;
+  let entries = reusable ? undefined : [];
+  for (let index = 0;index < count; index++) {
+    const child = children[index];
+    const entry = renderEntry(child, width, reusable?.children[index] === child ? reusable.entries[index] : undefined);
+    if (entries) {
+      entries.push(entry);
+      continue;
+    }
+    const previousEntry = reusable.entries[index];
+    if (entry === previousEntry)
+      continue;
+    if (child === reusable.children[index] && entry.kind === "lines" && previousEntry.kind === "lines" && sameLines(entry.lines, previousEntry.lines)) {
+      reusable.entries[index] = entry;
+      continue;
+    }
+    entries = reusable.entries.slice(0, index);
+    entries.push(entry);
   }
-  const lines = [];
-  for (const part of parts) {
-    for (const line of part)
-      lines.push(line);
+  if (!entries)
+    return reusable;
+  return new ChildLines(width, children.slice(), entries);
+}
+function renderEntry(child, width, previous) {
+  if (isPlainContainer(child)) {
+    const childLines = child[RENDER_CHILD_LINES](width);
+    return previous?.kind === "nested" && previous.childLines === childLines ? previous : { kind: "nested", childLines };
   }
-  return { width, children: [...children], parts, lines };
+  const lines = child.render(width);
+  return previous?.kind === "lines" && previous.lines === lines ? previous : { kind: "lines", lines };
 }
 function dispatchMouseToChildLines(layout, event) {
   let childY = 0;
   for (let index = 0;index < layout.children.length; index++) {
-    const childHeight = layout.parts[index].length;
+    const childHeight = entryHeight(layout.entries[index]);
     if (event.y >= childY && event.y < childY + childHeight) {
       return dispatchMouseEvent(layout.children[index], { ...event, y: event.y - childY, height: childHeight });
     }
@@ -5106,6 +5265,48 @@ function dispatchMouseToChildLines(layout, event) {
   }
   return;
 }
+
+class Container {
+  children = [];
+  childLines;
+  addChild(component) {
+    this.children.push(component);
+  }
+  removeChild(component) {
+    const index = this.children.indexOf(component);
+    if (index !== -1) {
+      this.children.splice(index, 1);
+    }
+  }
+  clear() {
+    this.children = [];
+  }
+  invalidate() {
+    for (const child of this.children) {
+      child.invalidate?.();
+    }
+  }
+  handleMouse(event) {
+    if (event.y < 0 || event.y >= event.height)
+      return;
+    const layout = this.childLines?.width === event.width ? this.childLines : renderChildLines(this.children, event.width, undefined);
+    const result = dispatchMouseToChildLines(layout, event);
+    if (result?.focus && this.handleInput)
+      return { ...result, focusTarget: this };
+    return result;
+  }
+  render(width) {
+    return this[RENDER_CHILD_LINES](width).joinLines();
+  }
+  [RENDER_CHILD_LINES](width) {
+    this.childLines = renderChildLines(this.children, width, this.childLines);
+    return this.childLines;
+  }
+  [RENDERED_CHILD_LINES]() {
+    return this.childLines;
+  }
+}
+var containerRender = Container.prototype.render;
 var VIEWPORT_TUI = Symbol.for("@earendil-works/pi-tui/viewport");
 
 // node_modules/@earendil-works/pi-tui/dist/components/box.js
@@ -5138,6 +5339,7 @@ class Box {
   }
   setBgFn(bgFn) {
     this.bgFn = bgFn;
+    this.cache = undefined;
   }
   setPaddingX(paddingX) {
     this.paddingX = paddingX;
@@ -5167,17 +5369,16 @@ class Box {
       return [];
     }
     const contentWidth = Math.max(1, width - this.paddingX * 2);
-    const leftPad = " ".repeat(this.paddingX);
     this.childLines = renderChildLines(this.children, contentWidth, this.childLines);
-    const childLines = this.childLines.lines;
+    const childLines = this.childLines.joinLines();
     if (childLines.length === 0) {
       return [];
     }
-    const bgSample = this.bgFn ? this.bgFn("test") : undefined;
     const cache = this.cache;
-    if (cache?.childLines === childLines && cache.width === width && cache.bgSample === bgSample) {
+    if (cache?.childLines === childLines && cache.width === width) {
       return cache.lines;
     }
+    const leftPad = " ".repeat(this.paddingX);
     const result = [];
     for (let i = 0;i < this.paddingY; i++) {
       result.push(this.applyBg("", width));
@@ -5189,7 +5390,7 @@ class Box {
       result.push(this.applyBg("", width));
     }
     flattenLines(result);
-    this.cache = { childLines, width, bgSample, lines: result };
+    this.cache = { childLines, width, lines: result };
     return result;
   }
   applyBg(line, width) {
@@ -5550,9 +5751,13 @@ class KillRing {
 }
 
 // node_modules/@earendil-works/pi-tui/dist/undo-stack.js
+var UNDO_STACK_LIMIT = 1000;
+
 class UndoStack {
   stack = [];
   push(state) {
+    if (this.stack.length >= UNDO_STACK_LIMIT)
+      this.stack.shift();
     this.stack.push(structuredClone(state));
   }
   pop() {
@@ -5948,6 +6153,7 @@ function buildDebouncePattern(triggerCharacters) {
   const escapedWithoutAt = triggerCharacters.filter((character) => character !== "@").map(escapeCharacterClass);
   return new RegExp(`${autocompleteTokenStartSource}(?:@(?:"[^"]*|${unquotedAutocompleteSuffixRegex.source})|[${escapedWithoutAt.join("")}]${unquotedAutocompleteSuffixRegex.source})$`, "u");
 }
+var removedTriggerTokenRegex = new RegExp(`^(?:"[^"]*|${unquotedAutocompleteSuffixRegex.source})$`, "u");
 function createScrollBorder(direction, hiddenLineCount, width) {
   const availableWidth = Math.max(0, width);
   const label = ` ${direction} ${hiddenLineCount} more `;
@@ -5979,6 +6185,7 @@ class Editor {
   theme;
   paddingX = 0;
   lastWidth = 80;
+  visualLayout;
   renderedVisibleLineCount = 1;
   renderedAutocompleteHeight = 0;
   scrollOffset = 0;
@@ -5990,12 +6197,14 @@ class Editor {
   autocompleteList;
   autocompleteState = null;
   autocompletePrefix = "";
+  autocompleteToken;
   autocompleteMaxVisible = 5;
   autocompleteAbort;
   autocompleteDebounceTimer;
   autocompleteRequestTask = Promise.resolve();
   autocompleteStartToken = 0;
   autocompleteRequestId = 0;
+  removedTrigger;
   pastes = new Map;
   pasteCounter = 0;
   pasteBuffer = "";
@@ -6049,6 +6258,7 @@ class Editor {
   }
   setAutocompleteProvider(provider) {
     this.cancelAutocomplete();
+    this.removedTrigger = undefined;
     this.autocompleteProvider = provider;
     this.setAutocompleteTriggerCharacters(provider.triggerCharacters ?? []);
   }
@@ -6068,14 +6278,11 @@ class Editor {
     return this.state.lines.length === 1 && this.state.lines[0] === "";
   }
   isOnFirstVisualLine() {
-    const visualLines = this.buildVisualLineMap(this.lastWidth);
-    const currentVisualLine = this.findCurrentVisualLine(visualLines);
-    return currentVisualLine === 0;
+    return this.findCurrentVisualLine(this.getVisualLayout(this.lastWidth)) === 0;
   }
   isOnLastVisualLine() {
-    const visualLines = this.buildVisualLineMap(this.lastWidth);
-    const currentVisualLine = this.findCurrentVisualLine(visualLines);
-    return currentVisualLine === visualLines.length - 1;
+    const layout = this.getVisualLayout(this.lastWidth);
+    return this.findCurrentVisualLine(layout) === layout.rows.length - 1;
   }
   navigateHistory(direction) {
     this.lastAction = null;
@@ -6111,6 +6318,7 @@ class Editor {
     this.historyDraft = null;
   }
   setTextInternal(text, cursorPlacement = "end") {
+    this.removedTrigger = undefined;
     const lines = text.split(`
 `);
     this.state.lines = lines.length === 0 ? [""] : lines;
@@ -6121,7 +6329,9 @@ class Editor {
       this.onChange(this.getText());
     }
   }
-  invalidate() {}
+  invalidate() {
+    this.visualLayout = undefined;
+  }
   renderTopBorder(width, hiddenLineCount) {
     const border = hiddenLineCount > 0 ? createScrollBorder("↑", hiddenLineCount, width) : "─".repeat(width);
     return this.borderColor(border);
@@ -6136,20 +6346,19 @@ class Editor {
     const contentWidth = Math.max(1, width - paddingX * 2);
     const layoutWidth = Math.max(1, contentWidth - (paddingX ? 0 : 1));
     this.lastWidth = layoutWidth;
-    const layoutLines = this.layoutText(layoutWidth);
+    const layout = this.getVisualLayout(layoutWidth);
+    const rowCount = layout.rows.length;
     const terminalRows = this.tui.terminal.rows;
     const maxVisibleLines = Math.max(5, Math.floor(terminalRows * 0.3));
-    let cursorLineIndex = layoutLines.findIndex((line) => line.hasCursor);
-    if (cursorLineIndex === -1)
-      cursorLineIndex = 0;
+    const cursorLineIndex = this.findCurrentVisualLine(layout);
     if (cursorLineIndex < this.scrollOffset) {
       this.scrollOffset = cursorLineIndex;
     } else if (cursorLineIndex >= this.scrollOffset + maxVisibleLines) {
       this.scrollOffset = cursorLineIndex - maxVisibleLines + 1;
     }
-    const maxScrollOffset = Math.max(0, layoutLines.length - maxVisibleLines);
+    const maxScrollOffset = Math.max(0, rowCount - maxVisibleLines);
     this.scrollOffset = Math.max(0, Math.min(this.scrollOffset, maxScrollOffset));
-    const visibleLines = layoutLines.slice(this.scrollOffset, this.scrollOffset + maxVisibleLines);
+    const visibleLines = this.layoutRows(layout, this.scrollOffset, this.scrollOffset + maxVisibleLines, cursorLineIndex);
     this.renderedVisibleLineCount = visibleLines.length;
     const result = [];
     const leftPadding = " ".repeat(paddingX);
@@ -6183,7 +6392,7 @@ class Editor {
       const lineRightPadding = cursorInPadding ? rightPadding.slice(1) : rightPadding;
       result.push(`${leftPadding}${displayText}${padding}${lineRightPadding}`);
     }
-    const linesBelow = layoutLines.length - (this.scrollOffset + visibleLines.length);
+    const linesBelow = rowCount - (this.scrollOffset + visibleLines.length);
     result.push(this.renderBottomBorder(width, linesBelow));
     this.renderedAutocompleteHeight = 0;
     if (this.autocompleteState && this.autocompleteList) {
@@ -6216,7 +6425,7 @@ class Editor {
       return;
     if (event.y <= 0 || event.y > this.renderedVisibleLineCount)
       return { handled: true, focus: true };
-    const visualLines = this.buildVisualLineMap(this.lastWidth);
+    const visualLines = this.getVisualLayout(this.lastWidth).rows;
     const visualLineIndex = this.scrollOffset + event.y - 1;
     const visualLine = visualLines[visualLineIndex];
     if (!visualLine)
@@ -6306,7 +6515,7 @@ class Editor {
         return;
       }
       if (kb.matches(data, "tui.input.tab")) {
-        if (this.applySelectedCompletion() && this.onChange)
+        if (this.applySelectedCompletion() === "applied" && this.onChange)
           this.onChange(this.getText());
         return;
       }
@@ -6457,71 +6666,16 @@ class Editor {
       this.insertCharacter(data);
     }
   }
-  layoutText(contentWidth) {
+  layoutRows(layout, start, end, cursorRow) {
     const layoutLines = [];
-    if (this.state.lines.length === 0 || this.state.lines.length === 1 && this.state.lines[0] === "") {
-      layoutLines.push({
-        text: "",
-        hasCursor: true,
-        cursorPos: 0
-      });
-      return layoutLines;
-    }
-    for (let i = 0;i < this.state.lines.length; i++) {
-      const line = this.state.lines[i] || "";
-      const isCurrentLine = i === this.state.cursorLine;
-      const lineVisibleWidth = visibleWidth(line);
-      if (lineVisibleWidth <= contentWidth) {
-        if (isCurrentLine) {
-          layoutLines.push({
-            text: line,
-            hasCursor: true,
-            cursorPos: this.state.cursorCol
-          });
-        } else {
-          layoutLines.push({
-            text: line,
-            hasCursor: false
-          });
-        }
-      } else {
-        const chunks = wordWrapLine(line, contentWidth, [...this.segment(line, "grapheme")]);
-        for (let chunkIndex = 0;chunkIndex < chunks.length; chunkIndex++) {
-          const chunk = chunks[chunkIndex];
-          if (!chunk)
-            continue;
-          const cursorPos = this.state.cursorCol;
-          const isLastChunk = chunkIndex === chunks.length - 1;
-          let hasCursorInChunk = false;
-          let adjustedCursorPos = 0;
-          if (isCurrentLine) {
-            if (isLastChunk) {
-              hasCursorInChunk = cursorPos >= chunk.startIndex;
-              adjustedCursorPos = cursorPos - chunk.startIndex;
-            } else {
-              hasCursorInChunk = cursorPos >= chunk.startIndex && cursorPos < chunk.endIndex;
-              if (hasCursorInChunk) {
-                adjustedCursorPos = cursorPos - chunk.startIndex;
-                if (adjustedCursorPos > chunk.text.length) {
-                  adjustedCursorPos = chunk.text.length;
-                }
-              }
-            }
-          }
-          if (hasCursorInChunk) {
-            layoutLines.push({
-              text: chunk.text,
-              hasCursor: true,
-              cursorPos: adjustedCursorPos
-            });
-          } else {
-            layoutLines.push({
-              text: chunk.text,
-              hasCursor: false
-            });
-          }
-        }
+    for (let index = start;index < Math.min(end, layout.rows.length); index++) {
+      const row = layout.rows[index];
+      if (index !== cursorRow) {
+        layoutLines.push({ text: row.text, hasCursor: false });
+        continue;
       }
+      const cursorPos = Math.max(0, Math.min(this.state.cursorCol - row.startCol, row.text.length));
+      layoutLines.push({ text: row.text, hasCursor: true, cursorPos });
     }
     return layoutLines;
   }
@@ -6620,9 +6774,7 @@ class Editor {
       if (char === "/" && this.isAtStartOfMessage()) {
         this.tryTriggerAutocomplete();
       } else if (this.autocompleteTriggerCharacters.includes(char)) {
-        const currentLine = this.state.lines[this.state.cursorLine] || "";
-        const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
-        if (this.autocompleteTriggerPattern.test(textBeforeCursor)) {
+        if (this.isInTriggerContext()) {
           this.tryTriggerAutocomplete();
         }
       } else if (/[a-zA-Z0-9.\-_]/.test(char) || cjkBreakRegex.test(char)) {
@@ -6630,7 +6782,7 @@ class Editor {
         const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
         if (this.isInSlashCommandContext(textBeforeCursor)) {
           this.tryTriggerAutocomplete();
-        } else if (this.autocompleteTriggerPattern.test(textBeforeCursor)) {
+        } else if (this.isInTriggerContext()) {
           this.tryTriggerAutocomplete();
         }
       }
@@ -6708,9 +6860,11 @@ class Editor {
   }
   submitValue() {
     this.cancelAutocomplete();
+    this.removedTrigger = undefined;
     const result = this.expandPasteMarkers(this.state.lines.join(`
 `)).trim();
     this.state = { lines: [""], cursorLine: 0, cursorCol: 0 };
+    this.visualLayout = undefined;
     this.pastes.clear();
     this.pasteCounter = 0;
     this.exitHistoryBrowsing();
@@ -6773,7 +6927,7 @@ class Editor {
       const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
       if (this.isInSlashCommandContext(textBeforeCursor)) {
         this.tryTriggerAutocomplete();
-      } else if (this.autocompleteTriggerPattern.test(textBeforeCursor)) {
+      } else if (this.isInTriggerContext()) {
         this.tryTriggerAutocomplete();
       }
     }
@@ -6783,14 +6937,15 @@ class Editor {
     this.preferredVisualCol = null;
     this.snappedFromCursorCol = null;
   }
-  moveToVisualLine(visualLines, currentVisualLine, targetVisualLine) {
+  moveToVisualLine(layout, currentVisualLine, targetVisualLine) {
+    const visualLines = layout.rows;
     const currentVL = visualLines[currentVisualLine];
     const targetVL = visualLines[targetVisualLine];
     if (!(currentVL && targetVL))
       return;
     let currentVisualCol;
     if (this.snappedFromCursorCol !== null) {
-      const vlIndex = this.findVisualLineAt(visualLines, currentVL.logicalLine, this.snappedFromCursorCol);
+      const vlIndex = this.findVisualLineAt(layout, currentVL.logicalLine, this.snappedFromCursorCol);
       currentVisualCol = this.snappedFromCursorCol - visualLines[vlIndex].startCol;
     } else {
       currentVisualCol = this.state.cursorCol - currentVL.startCol;
@@ -6820,7 +6975,7 @@ class Editor {
             next++;
           }
           if (next < visualLines.length) {
-            this.moveToVisualLine(visualLines, currentVisualLine, next);
+            this.moveToVisualLine(layout, currentVisualLine, next);
             return;
           }
         }
@@ -6997,57 +7152,64 @@ class Editor {
       const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
       if (this.isInSlashCommandContext(textBeforeCursor)) {
         this.tryTriggerAutocomplete();
-      } else if (this.autocompleteTriggerPattern.test(textBeforeCursor)) {
+      } else if (this.isInTriggerContext()) {
         this.tryTriggerAutocomplete();
       }
     }
   }
-  buildVisualLineMap(width) {
-    const visualLines = [];
-    for (let i = 0;i < this.state.lines.length; i++) {
-      const line = this.state.lines[i] || "";
-      const lineVisWidth = visibleWidth(line);
-      if (line.length === 0) {
-        visualLines.push({ logicalLine: i, startCol: 0, length: 0 });
-      } else if (lineVisWidth <= width) {
-        visualLines.push({ logicalLine: i, startCol: 0, length: line.length });
-      } else {
-        const chunks = wordWrapLine(line, width, [...this.segment(line, "grapheme")]);
-        for (const chunk of chunks) {
-          visualLines.push({
-            logicalLine: i,
-            startCol: chunk.startIndex,
-            length: chunk.endIndex - chunk.startIndex
-          });
-        }
+  getVisualLayout(width) {
+    const lines = this.state.lines.length > 0 ? this.state.lines : [""];
+    const pasteIds = this.validPasteIds();
+    const previous = this.visualLayout;
+    const reusable = previous?.width === width && previous.pasteIds.size === pasteIds.size && [...pasteIds].every((id) => previous.pasteIds.has(id));
+    if (reusable && previous.lines.length === lines.length && previous.lines.every((line, i) => line === lines[i])) {
+      return previous;
+    }
+    const chunks = new Map;
+    const rows = [];
+    const firstRows = [];
+    for (let i = 0;i < lines.length; i++) {
+      const line = lines[i] || "";
+      let lineChunks = chunks.get(line) ?? (reusable ? previous.chunks.get(line) : undefined);
+      if (!lineChunks) {
+        lineChunks = visibleWidth(line) <= width ? [{ text: line, startIndex: 0, endIndex: line.length }] : wordWrapLine(line, width, [...this.segment(line, "grapheme")]);
+      }
+      chunks.set(line, lineChunks);
+      firstRows.push(rows.length);
+      for (const chunk of lineChunks) {
+        rows.push({
+          logicalLine: i,
+          startCol: chunk.startIndex,
+          length: chunk.endIndex - chunk.startIndex,
+          text: chunk.text
+        });
       }
     }
-    return visualLines;
+    this.visualLayout = { width, lines: [...lines], pasteIds, chunks, rows, firstRows };
+    return this.visualLayout;
   }
-  findVisualLineAt(visualLines, line, col) {
-    for (let i = 0;i < visualLines.length; i++) {
-      const vl = visualLines[i];
-      if (!vl || vl.logicalLine !== line)
-        continue;
-      const offset = col - vl.startCol;
-      const isLastSegmentOfLine = i === visualLines.length - 1 || visualLines[i + 1]?.logicalLine !== vl.logicalLine;
-      if (offset >= 0 && (offset < vl.length || isLastSegmentOfLine && offset === vl.length)) {
-        return i;
-      }
-    }
-    return visualLines.length - 1;
+  findVisualLineAt(layout, line, col) {
+    const visualLines = layout.rows;
+    const first = layout.firstRows[line];
+    if (first === undefined)
+      return visualLines.length - 1;
+    let row = first;
+    while (visualLines[row + 1]?.logicalLine === line && visualLines[row + 1].startCol <= col)
+      row++;
+    return row;
   }
-  findCurrentVisualLine(visualLines) {
-    return this.findVisualLineAt(visualLines, this.state.cursorLine, this.state.cursorCol);
+  findCurrentVisualLine(layout) {
+    return this.findVisualLineAt(layout, this.state.cursorLine, this.state.cursorCol);
   }
   moveCursor(deltaLine, deltaCol) {
     this.lastAction = null;
-    const visualLines = this.buildVisualLineMap(this.lastWidth);
-    const currentVisualLine = this.findCurrentVisualLine(visualLines);
+    const layout = this.getVisualLayout(this.lastWidth);
+    const visualLines = layout.rows;
+    const currentVisualLine = this.findCurrentVisualLine(layout);
     if (deltaLine !== 0) {
       const targetVisualLine = currentVisualLine + deltaLine;
       if (targetVisualLine >= 0 && targetVisualLine < visualLines.length) {
-        this.moveToVisualLine(visualLines, currentVisualLine, targetVisualLine);
+        this.moveToVisualLine(layout, currentVisualLine, targetVisualLine);
       }
     }
     if (deltaCol !== 0) {
@@ -7088,10 +7250,10 @@ class Editor {
     this.lastAction = null;
     const terminalRows = this.tui.terminal.rows;
     const pageSize = Math.max(5, Math.floor(terminalRows * 0.3));
-    const visualLines = this.buildVisualLineMap(this.lastWidth);
-    const currentVisualLine = this.findCurrentVisualLine(visualLines);
-    const targetVisualLine = Math.max(0, Math.min(visualLines.length - 1, currentVisualLine + direction * pageSize));
-    this.moveToVisualLine(visualLines, currentVisualLine, targetVisualLine);
+    const layout = this.getVisualLayout(this.lastWidth);
+    const currentVisualLine = this.findCurrentVisualLine(layout);
+    const targetVisualLine = Math.max(0, Math.min(layout.rows.length - 1, currentVisualLine + direction * pageSize));
+    this.moveToVisualLine(layout, currentVisualLine, targetVisualLine);
   }
   moveWordBackwards() {
     this.lastAction = null;
@@ -7188,6 +7350,7 @@ class Editor {
     const snapshot = this.undoStack.pop();
     if (!snapshot)
       return;
+    this.removedTrigger = undefined;
     Object.assign(this.state, snapshot.state);
     this.pastes = snapshot.pastes;
     this.pasteCounter = snapshot.pasteCounter;
@@ -7267,12 +7430,9 @@ class Editor {
     list.onSelect = (selected) => {
       if (!this.autocompleteProvider)
         return;
-      this.pushUndoSnapshot();
-      this.lastAction = null;
-      const result = this.autocompleteProvider.applyCompletion(this.state.lines, this.state.cursorLine, this.state.cursorCol, selected, this.autocompletePrefix);
-      this.state.lines = result.lines;
-      this.state.cursorLine = result.cursorLine;
-      this.setCursorCol(result.cursorCol);
+      const prefix = this.currentAutocompletePrefix();
+      if (prefix !== undefined)
+        this.insertCompletion(selected, prefix);
       this.cancelAutocomplete();
       this.onChange?.(this.getText());
     };
@@ -7284,9 +7444,7 @@ class Editor {
   handleTabCompletion() {
     if (!this.autocompleteProvider)
       return;
-    const currentLine = this.state.lines[this.state.cursorLine] || "";
-    const beforeCursor = currentLine.slice(0, this.state.cursorCol);
-    if (this.isInSlashCommandNameContext(beforeCursor)) {
+    if (this.isInSlashCommandNameContext(this.completionTextBeforeCursor())) {
       this.handleSlashCommandCompletion();
     } else {
       this.forceFileAutocomplete(true);
@@ -7302,7 +7460,8 @@ class Editor {
     if (!this.autocompleteProvider)
       return;
     if (options.force) {
-      const shouldTrigger = !this.autocompleteProvider.shouldTriggerFileCompletion || this.autocompleteProvider.shouldTriggerFileCompletion(this.state.lines, this.state.cursorLine, this.state.cursorCol);
+      const view = this.completionView();
+      const shouldTrigger = !this.autocompleteProvider.shouldTriggerFileCompletion || this.autocompleteProvider.shouldTriggerFileCompletion(view.lines, this.state.cursorLine, view.cursorCol);
       if (!shouldTrigger) {
         return;
       }
@@ -7352,14 +7511,77 @@ class Editor {
     if (options.explicitTab || options.force) {
       return 0;
     }
-    const currentLine = this.state.lines[this.state.cursorLine] || "";
-    const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
-    return this.autocompleteDebouncePattern.test(textBeforeCursor) ? ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS : 0;
+    return this.autocompleteDebouncePattern.test(this.completionTextBeforeCursor()) ? ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS : 0;
+  }
+  isInTriggerContext() {
+    return this.autocompleteTriggerPattern.test(this.completionTextBeforeCursor());
+  }
+  completionTextBeforeCursor() {
+    const view = this.completionView();
+    return (view.lines[this.state.cursorLine] ?? "").slice(0, view.cursorCol);
+  }
+  completionView() {
+    const { lines, cursorLine, cursorCol } = this.state;
+    const trigger = this.removedTrigger;
+    if (!trigger)
+      return { lines, cursorCol };
+    const line = lines[cursorLine] ?? "";
+    const token = line.slice(trigger.col, cursorCol);
+    if (trigger.line !== cursorLine || cursorCol < trigger.col || !line.startsWith(trigger.before) || !token.startsWith(trigger.inserted) || !removedTriggerTokenRegex.test(token)) {
+      this.removedTrigger = undefined;
+      return { lines, cursorCol };
+    }
+    const viewLines = [...lines];
+    viewLines[cursorLine] = trigger.before + trigger.trigger + line.slice(trigger.col);
+    return { lines: viewLines, cursorCol: cursorCol + trigger.trigger.length, trigger };
+  }
+  insertCompletion(item, prefix) {
+    if (!this.autocompleteProvider)
+      return;
+    this.pushUndoSnapshot();
+    this.lastAction = null;
+    const view = this.completionView();
+    const cursorLine = this.state.cursorLine;
+    const result = this.autocompleteProvider.applyCompletion(view.lines, cursorLine, view.cursorCol, item, prefix);
+    this.state.lines = result.lines;
+    this.state.cursorLine = result.cursorLine;
+    this.setCursorCol(result.cursorCol);
+    this.removedTrigger = undefined;
+    let start = view.cursorCol - prefix.length;
+    let line = result.lines[cursorLine] ?? "";
+    let cursorCol = result.cursorCol;
+    if (result.cursorLine !== cursorLine || start < 0 || !line.startsWith(view.lines[cursorLine].slice(0, start))) {
+      return;
+    }
+    const shown = view.trigger;
+    if (shown && shown.col < start) {
+      line = line.slice(0, shown.col) + line.slice(shown.col + shown.trigger.length);
+      start -= shown.trigger.length;
+      cursorCol -= shown.trigger.length;
+    }
+    const trigger = item.trigger;
+    if (trigger && item.value.startsWith(trigger) && line.startsWith(trigger, start) && cursorCol >= start + trigger.length) {
+      line = line.slice(0, start) + line.slice(start + trigger.length);
+      cursorCol -= trigger.length;
+      this.removedTrigger = {
+        trigger,
+        line: cursorLine,
+        col: start,
+        before: line.slice(0, start),
+        inserted: line.slice(start, Math.min(cursorCol, start + item.value.length - trigger.length))
+      };
+    }
+    this.state.lines[cursorLine] = line;
+    this.setCursorCol(cursorCol);
   }
   async runAutocompleteRequest(requestId, controller, snapshotText, snapshotLine, snapshotCol, options) {
     if (!this.autocompleteProvider)
       return;
-    const suggestions = await this.autocompleteProvider.getSuggestions(this.state.lines, this.state.cursorLine, this.state.cursorCol, { signal: controller.signal, force: options.force });
+    const view = this.completionView();
+    const suggestions = await this.autocompleteProvider.getSuggestions(view.lines, this.state.cursorLine, view.cursorCol, {
+      signal: controller.signal,
+      force: options.force
+    });
     if (!this.isAutocompleteRequestCurrent(requestId, controller, snapshotText, snapshotLine, snapshotCol)) {
       return;
     }
@@ -7370,13 +7592,7 @@ class Editor {
       return;
     }
     if (options.force && options.explicitTab && suggestions.items.length === 1) {
-      const item = suggestions.items[0];
-      this.pushUndoSnapshot();
-      this.lastAction = null;
-      const result = this.autocompleteProvider.applyCompletion(this.state.lines, this.state.cursorLine, this.state.cursorCol, item, suggestions.prefix);
-      this.state.lines = result.lines;
-      this.state.cursorLine = result.cursorLine;
-      this.setCursorCol(result.cursorCol);
+      this.insertCompletion(suggestions.items[0], suggestions.prefix);
       if (this.onChange)
         this.onChange(this.getText());
       this.tui.requestRender();
@@ -7390,6 +7606,16 @@ class Editor {
   }
   applyAutocompleteSuggestions(suggestions, state) {
     this.autocompletePrefix = suggestions.prefix;
+    const view = this.completionView();
+    const line = view.lines[this.state.cursorLine] ?? "";
+    const start = view.cursorCol - suggestions.prefix.length;
+    this.autocompleteToken = {
+      line: this.state.cursorLine,
+      start,
+      before: line.slice(0, start),
+      text: line.slice(start, view.cursorCol),
+      prefix: suggestions.prefix
+    };
     this.autocompleteList = this.createAutocompleteList(suggestions.prefix, suggestions.items);
     const bestMatchIndex = this.getBestAutocompleteMatchIndex(suggestions.items, suggestions.prefix);
     if (bestMatchIndex >= 0) {
@@ -7410,16 +7636,31 @@ class Editor {
     this.autocompleteState = null;
     this.autocompleteList = undefined;
     this.autocompletePrefix = "";
+    this.autocompleteToken = undefined;
+  }
+  currentAutocompletePrefix() {
+    const token = this.autocompleteToken;
+    if (!token || token.start < 0 || this.state.cursorLine !== token.line)
+      return;
+    const view = this.completionView();
+    const line = view.lines[token.line] ?? "";
+    if (view.cursorCol < token.start || !line.startsWith(token.before))
+      return;
+    const text = line.slice(token.start, view.cursorCol);
+    return text === token.text ? token.prefix : text;
   }
   cancelAutocomplete() {
     this.cancelAutocompleteRequest();
     this.clearAutocompleteUi();
   }
   confirmAutocomplete() {
-    const beforeCursor = (this.state.lines[this.state.cursorLine] || "").slice(0, this.state.cursorCol);
-    const submitsCommand = this.autocompletePrefix.startsWith("/") && this.isInSlashCommandNameContext(beforeCursor);
-    if (!this.applySelectedCompletion()) {
+    const submitsCommand = this.autocompletePrefix.startsWith("/") && this.isInSlashCommandNameContext(this.completionTextBeforeCursor());
+    const applied = this.applySelectedCompletion();
+    if (applied === "none") {
       return "none";
+    }
+    if (applied === "stale") {
+      return "applied";
     }
     if (submitsCommand) {
       return "submit";
@@ -7430,20 +7671,17 @@ class Editor {
   }
   applySelectedCompletion() {
     if (!this.autocompleteState || !this.autocompleteList || !this.autocompleteProvider) {
-      return false;
+      return "none";
     }
     const selected = this.autocompleteList.getSelectedItem();
     if (!selected) {
-      return false;
+      return "none";
     }
-    this.pushUndoSnapshot();
-    this.lastAction = null;
-    const result = this.autocompleteProvider.applyCompletion(this.state.lines, this.state.cursorLine, this.state.cursorCol, selected, this.autocompletePrefix);
-    this.state.lines = result.lines;
-    this.state.cursorLine = result.cursorLine;
-    this.setCursorCol(result.cursorCol);
+    const prefix = this.currentAutocompletePrefix();
+    if (prefix !== undefined)
+      this.insertCompletion(selected, prefix);
     this.cancelAutocomplete();
-    return true;
+    return prefix === undefined ? "stale" : "applied";
   }
   isShowingAutocomplete() {
     return this.autocompleteState !== null;
@@ -9577,6 +9815,9 @@ function collectTokenArrays(token, into) {
       break;
   }
 }
+function defaultLinkUrl(href) {
+  return /^(https?|mailto|file):/i.test(href) ? href : undefined;
+}
 
 class Markdown {
   text;
@@ -9975,17 +10216,16 @@ class Markdown {
           break;
         case "link": {
           const linkText = this.renderInlineTokens(token.tokens || [], resolvedStyleContext);
-          const styledLink = this.theme.link(this.theme.underline(linkText));
-          if (getCapabilities().hyperlinks) {
-            result += hyperlink(styledLink, token.href) + stylePrefix;
-          } else {
-            const hrefForComparison = token.href.startsWith("mailto:") ? token.href.slice(7) : token.href;
-            if (token.text === token.href || token.text === hrefForComparison) {
-              result += styledLink + stylePrefix;
-            } else {
-              result += styledLink + this.theme.linkUrl(` (${token.href})`) + stylePrefix;
-            }
+          const url = this.theme.resolveLink ? this.theme.resolveLink(token.href) : defaultLinkUrl(token.href);
+          const clickable = url !== undefined && getCapabilities().hyperlinks;
+          const showTarget = (!clickable || this.theme.showLinkUrls) && token.text !== token.href && `mailto:${token.text}` !== token.href;
+          const target = showTarget ? this.theme.linkUrl(` (${token.href})`) : "";
+          if (url === undefined) {
+            result += linkText + target + stylePrefix;
+            break;
           }
+          const styledLink = this.theme.link(this.theme.underline(linkText));
+          result += (clickable ? hyperlink(styledLink, url) : styledLink) + target + stylePrefix;
           break;
         }
         case "br":
@@ -10451,12 +10691,12 @@ class Spacer {
     this.lines = lines;
   }
   invalidate() {}
+  cached = [];
   render(_width) {
-    const result = [];
-    for (let i = 0;i < this.lines; i++) {
-      result.push("");
-    }
-    return result;
+    const count = this.lines > 0 ? Math.ceil(this.lines) : 0;
+    if (this.cached.length !== count)
+      this.cached = new Array(count).fill("");
+    return this.cached;
   }
 }
 // node_modules/@earendil-works/pi-tui/dist/native-platform.js
