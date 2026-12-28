@@ -6,9 +6,9 @@
 
 A second-opinion workflow for [Pi](https://github.com/earendil-works/pi) coding agents, inspired by ["Steering Black-Box LLMs with Advisor Models"](https://arxiv.org/abs/2510.02453) and Claude's [Advisor](https://code.claude.com/docs/en/advisor).
 
-</div>
-
 ![Downloads](https://img.shields.io/npm/d18m/pi-advisor-flow?style=flat) ![NPM Version](https://img.shields.io/npm/v/pi-advisor-flow?style=flat) ![Pi Advisor Flow badge](https://img.shields.io/badge/advisor%20flow-fff?logo=pi&logoColor=000) [![omp status](https://omppackages.com/badge/pi-advisor-flow.svg)](https://omppackages.com/packages/pi-advisor-flow)
+
+</div>
 
 Keep implementation on a fast **Executor** model and borrow a smarter **Advisor** model only for big decisions, stalled work, and final reviews. The Executor stays in charge; the Advisor flags risks, challenges assumptions, and suggests checks without taking over or running tools. [Why this helps →](https://philipbrembeck.com/writings/2026/07/only-as-much-intelligence-as-you-need)
 
