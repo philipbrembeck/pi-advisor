@@ -108,11 +108,11 @@
     "safe-buffer": "npm:@socketregistry/safe-buffer@1.0.9"
   },
   "overrides": {
-    "brace-expansion": "5.0.12",
+    "brace-expansion": "5.1.6",
     "braces": "github:micromatch/braces#d0d575e55e74a4e0218e5248fafb79efc3e54ebb",
     "cross-spawn": "7.1.1",
-    "minimatch": "11.0.10",
-    "ws": "8.23.1",
+    "minimatch": "11.0.33",
+    "ws": "8.23.4",
     "is-unicode-supported": "npm:@socketregistry/is-unicode-supported@1.0.5",
     "safe-buffer": "npm:@socketregistry/safe-buffer@1.0.9",
     "semver": "7.8.6",
